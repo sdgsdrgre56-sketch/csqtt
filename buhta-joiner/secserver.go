@@ -88,6 +88,15 @@ func newSecServer(st *Store, t *Tunnel, tunWrite func([]byte)) *SecServer {
 	s := &SecServer{st: st, t: t, tunWrite: tunWrite, start: time.Now(), seen: map[string]*helloEntry{}}
 	s.rebuild()
 	st.onChange = s.rebuild
+	// Срок действия истекает по часам, а не по событию в хранилище: раз в 30 с
+	// пересобираем, чтобы просроченным клиентам оборвать живую сессию.
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for range t.C {
+			s.rebuild()
+		}
+	}()
 	return s
 }
 
@@ -119,7 +128,7 @@ func (s *SecServer) rebuild() {
 		copy(lc.ip[:], ip)
 		lc.inLim.setRate(c.LimitMbps)
 		lc.outLim.setRate(c.LimitMbps)
-		if !c.Enabled {
+		if !c.Active() {
 			lc.sess.Store(nil)
 		}
 		s.byTok[tok] = lc
@@ -171,9 +180,13 @@ func (s *SecServer) onHello(dg []byte) {
 			delete(s.seen, k)
 		}
 	}
-	if lc == nil || !lc.cfg.Enabled {
+	if lc == nil || !lc.cfg.Active() {
 		s.mu.Unlock()
-		s.warn("[sec] неизвестный или выключенный токен")
+		if lc != nil && lc.cfg.Expired() {
+			s.warn("[sec] токен с истёкшим сроком")
+		} else {
+			s.warn("[sec] неизвестный или выключенный токен")
+		}
 		return
 	}
 	if e := s.seen[string(hi.epk)]; e != nil && e.lc == lc {
@@ -292,7 +305,7 @@ func (s *SecServer) stats() []clientStat {
 				cs.BytesOut = atomic.LoadUint64(&lc.bytesOut)
 				if ls > 0 {
 					cs.LastSeen = ls / 1e9
-					cs.Online = c.Enabled && time.Since(time.Unix(0, ls)) < 30*time.Second
+					cs.Online = c.Active() && time.Since(time.Unix(0, ls)) < 30*time.Second
 				}
 			}
 		}

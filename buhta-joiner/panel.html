@@ -58,8 +58,12 @@ main{max-width:1300px;width:100%;margin:0 auto;padding:32px 24px 80px;display:fl
 .setting-card h3{font-size:16px;margin-bottom:14px}
 .ig{margin-bottom:16px}
 .ig label{display:block;font-size:13px;font-weight:600;color:var(--text-muted);margin-bottom:8px;text-transform:uppercase}
-.ig input{width:100%;height:48px;background:var(--bg-color);color:var(--text-main);border:1px solid var(--border);border-radius:12px;padding:0 16px;font-size:14px;outline:none}
-.ig input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(0,119,255,.15)}
+.ig input,.ig select{width:100%;height:48px;background:var(--bg-color);color:var(--text-main);border:1px solid var(--border);border-radius:12px;padding:0 16px;font-size:14px;outline:none}
+.ig input:focus,.ig select:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(0,119,255,.15)}
+.term-now{font-size:13px;color:var(--text-muted);margin:-6px 0 14px;padding:10px 12px;background:var(--bg-color);border:1px solid var(--border);border-radius:12px}
+.term-now b{color:var(--text-main)}
+.badge.exp{background:rgba(239,68,68,.1);color:var(--error);border:1px solid var(--error)}.badge.exp::before{background:var(--error)}
+.badge.soon{background:rgba(245,158,11,.12);color:#f59e0b;border:1px solid #f59e0b}.badge.soon::before{background:#f59e0b}
 .kv{display:flex;flex-direction:column;gap:4px;margin-bottom:14px}
 .kv span{font-size:12px;color:var(--text-muted);font-weight:600;text-transform:uppercase}
 .kv code{font-size:12px;word-break:break-all;background:var(--bg-color);border:1px solid var(--border);border-radius:10px;padding:8px 10px}
@@ -165,6 +169,20 @@ dialog h2{margin-bottom:20px;font-size:22px}
   <h2 id="dlg_t">Клиент</h2>
   <div class="ig"><label>Имя</label><input id="d_name" maxlength="40"></div>
   <div class="ig"><label>Лимит скорости, Мбит/с (0 — без ограничения)</label><input id="d_lim" type="number" min="0" step="1" value="0"></div>
+  <div class="term-now hidden" id="d_term_now"></div>
+  <div class="ig"><label id="d_term_lbl">Срок действия</label>
+    <select id="d_term">
+      <option value="keep" class="hidden">Не менять</option>
+      <option value="0">Бессрочно</option>
+      <option value="7">7 дней</option>
+      <option value="30">30 дней</option>
+      <option value="90">90 дней</option>
+      <option value="180">180 дней</option>
+      <option value="365">1 год</option>
+      <option value="custom">Своя дата…</option>
+    </select>
+  </div>
+  <div class="ig hidden" id="d_date_row"><label>Действует до</label><input id="d_date" type="date"></div>
   <div class="toggle-row" id="d_en_row"><label>Включён</label><label class="switch"><input type="checkbox" id="d_en" checked><span class="slider"></span></label></div>
   <div class="kv hidden" id="d_linkbox"><span>Ключ подключения (вставь в приложение)</span><code id="d_link" class="mono"></code></div>
   <div class="dlg-actions">
@@ -188,6 +206,12 @@ function api(method,url,body){
 function fmtB(n){var u=['Б','КБ','МБ','ГБ','ТБ'],i=0;n=Number(n)||0;while(n>=1024&&i<4){n/=1024;i++}return (i?n.toFixed(n<10?2:1):n)+' '+u[i]}
 function fmtUp(s){var d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?d+' д '+h+' ч':h?h+' ч '+m+' м':m+' м'}
 function ago(ts){if(!ts)return 'не был';var s=Math.floor(Date.now()/1000-ts);if(s<60)return 'только что';if(s<3600)return Math.floor(s/60)+' мин назад';if(s<86400)return Math.floor(s/3600)+' ч назад';return Math.floor(s/86400)+' д назад'}
+// expires_at приходит в наносекундах (0 = бессрочно). Делим на 1e6 → мс (в пределах точности double).
+function expMs(c){return c&&c.expires_at?c.expires_at/1e6:0}
+function daysLeft(c){var m=expMs(c);if(!m)return Infinity;return Math.ceil((m-Date.now())/86400000)}
+function fmtDate(ms){var d=new Date(ms);return ('0'+d.getDate()).slice(-2)+'.'+('0'+(d.getMonth()+1)).slice(-2)+'.'+d.getFullYear()}
+function termText(c){var m=expMs(c);if(!m)return 'бессрочно';var dl=daysLeft(c);if(dl<0||m<=Date.now())return 'истёк '+fmtDate(m);return 'до '+fmtDate(m)+' · '+dl+' дн.'}
+function termBadge(c){var m=expMs(c);if(!m)return '';if(m<=Date.now())return '<span class="badge exp">истёк</span>';var dl=daysLeft(c);if(dl<=3)return '<span class="badge soon">'+dl+' дн.</span>';return ''}
 
 var theme=localStorage.getItem('buhta_theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
 function applyTheme(){document.documentElement.setAttribute('data-theme',theme)}applyTheme();
@@ -244,9 +268,12 @@ function onErr(e){if(e.status===401){clearInterval(timer);show(false)}}
 function renderClients(){
   $('empty').classList.toggle('hidden',clients.length>0);
   $('cards').innerHTML=clients.map(function(c){
-    var st=!c.enabled?'<span class="badge off">выключен</span>':c.online?'<span class="badge live">онлайн</span>':'<span class="badge on">включён</span>';
+    var expired=expMs(c)&&expMs(c)<=Date.now();
+    var st=!c.enabled?'<span class="badge off">выключен</span>':expired?'<span class="badge exp">истёк</span>':c.online?'<span class="badge live">онлайн</span>':'<span class="badge on">включён</span>';
+    var soon=!expired?termBadge(c):'';
     return '<div class="client-card" data-id="'+esc(c.id)+'"><div class="cc-head"><div class="cc-title">'+esc(c.name)+'</div>'+st+'</div>'+
     '<div class="cc-row"><span class="cc-label">Адрес</span><span class="mono">'+esc(c.ip)+'</span></div>'+
+    '<div class="cc-row"><span class="cc-label">Срок</span><span>'+esc(termText(c))+' '+soon+'</span></div>'+
     '<div class="cc-row"><span class="cc-label">Скорость</span><span>'+(c.limit_mbps>0?c.limit_mbps+' Мбит/с':'без лимита')+'</span></div>'+
     '<div class="cc-row"><span class="cc-label">Трафик</span><span class="mono">↑ '+fmtB(c.bytes_in)+' · ↓ '+fmtB(c.bytes_out)+'</span></div>'+
     '<div class="cc-row"><span class="cc-label">Был</span><span>'+ago(c.last_seen)+'</span></div></div>';
@@ -261,15 +288,49 @@ function openDlg(id){
   $('d_name').value=c?c.name:'';$('d_lim').value=c?c.limit_mbps:0;$('d_en').checked=c?c.enabled:true;
   $('d_en_row').classList.toggle('hidden',!c);$('d_del').classList.toggle('hidden',!c);$('d_copy').classList.toggle('hidden',!c);
   $('d_linkbox').classList.add('hidden');$('d_link').textContent='';
+  // Срок: у нового — начальный срок (по умолчанию 30 дней), у существующего — показываем текущий и даём «Не менять».
+  var keepOpt=$('d_term').querySelector('option[value="keep"]');
+  $('d_term_lbl').textContent=c?'Изменить срок':'Срок действия';
+  $('d_term_now').classList.toggle('hidden',!c);
+  if(c){
+    keepOpt.classList.remove('hidden');$('d_term').value='keep';
+    var m=expMs(c),warn=(m&&m<=Date.now())?'style="color:var(--error)"':'';
+    $('d_term_now').innerHTML='Текущий срок: <b '+warn+'>'+esc(termText(c))+'</b>';
+  }else{
+    keepOpt.classList.add('hidden');$('d_term').value='30';
+  }
+  $('d_date_row').classList.add('hidden');$('d_date').value='';
   if(c){api('GET','/api/clients/'+id+'/link').then(function(j){$('d_link').textContent=j.link;$('d_linkbox').classList.remove('hidden')}).catch(function(e){toast(e.message,true)})}
   $('dlg').showModal();
 }
+$('d_term').onchange=function(){$('d_date_row').classList.toggle('hidden',$('d_term').value!=='custom')};
 $('d_cancel').onclick=function(){$('dlg').close()};
+function customNanos(){
+  var v=$('d_date').value;if(!v)return null;
+  var d=new Date(v+'T23:59:59');if(isNaN(d.getTime()))return null;
+  if(d.getTime()<=Date.now())return 0; // дата в прошлом — считаем ошибкой ввода
+  return d.getTime()*1e6;
+}
 $('d_save').onclick=function(){
   var body={name:$('d_name').value,limit_mbps:Number($('d_lim').value)||0};
+  var term=$('d_term').value;
+  if(term==='custom'){
+    var ns=customNanos();
+    if(ns===null){toast('Укажи дату окончания',true);return}
+    if(ns===0){toast('Дата уже прошла',true);return}
+    body.expires_at=ns;
+  }
   var p;
-  if(editing){body.enabled=$('d_en').checked;p=api('PUT','/api/clients/'+editing,body)}
-  else p=api('POST','/api/clients',body);
+  if(editing){
+    body.enabled=$('d_en').checked;
+    if(term==='0')body.expires_at=0;                 // снять срок
+    else if(term!=='custom'&&term!=='keep')body.add_days=Number(term); // продлить на N дней
+    // term==='keep' — срок не трогаем
+    p=api('PUT','/api/clients/'+editing,body);
+  }else{
+    if(term!=='custom')body.days=Number(term)||0;     // 0 = бессрочно
+    p=api('POST','/api/clients',body);
+  }
   p.then(function(c){
     if(!editing){editing=c.id;toast('Клиент добавлен — скопируй ключ');refresh();openDlg(c.id);return}
     toast('Сохранено');$('dlg').close();refresh()

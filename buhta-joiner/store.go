@@ -27,6 +27,17 @@ type Client struct {
 	Enabled   bool    `json:"enabled"`
 	LimitMbps float64 `json:"limit_mbps"` // 0 = без ограничения
 	Created   int64   `json:"created"`
+	ExpiresAt int64   `json:"expires_at"` // unix nano, 0 = бессрочно
+}
+
+// Expired — срок действия истёк (ExpiresAt задан и уже в прошлом).
+func (c Client) Expired() bool {
+	return c.ExpiresAt > 0 && time.Now().UnixNano() >= c.ExpiresAt
+}
+
+// Active — клиенту можно пользоваться туннелем: включён и срок не истёк.
+func (c Client) Active() bool {
+	return c.Enabled && !c.Expired()
 }
 
 type panelAuth struct {
@@ -225,7 +236,7 @@ func (s *Store) Get(id string) (Client, bool) {
 
 var ErrNoFreeIP = errors.New("нет свободных адресов (максимум 250 клиентов)")
 
-func (s *Store) Add(name string, limit float64) (Client, error) {
+func (s *Store) Add(name string, limit float64, expiresAt int64) (Client, error) {
 	s.mu.Lock()
 	used := map[int]bool{}
 	for _, c := range s.clients {
@@ -251,6 +262,7 @@ func (s *Store) Add(name string, limit float64) (Client, error) {
 	c := &Client{
 		ID: hex.EncodeToString(id), Name: name, Token: hex.EncodeToString(tok),
 		IP: fmt.Sprintf("10.77.0.%d", n), Enabled: true, LimitMbps: limit, Created: time.Now().UnixNano(),
+		ExpiresAt: expiresAt,
 	}
 	s.clients = append(s.clients, c)
 	s.saveLocked()

@@ -258,6 +258,8 @@ func (p *panel) addClient(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name      string  `json:"name"`
 		LimitMbps float64 `json:"limit_mbps"`
+		Days      int     `json:"days"`       // срок в днях с момента выдачи; 0 = бессрочно
+		ExpiresAt int64   `json:"expires_at"` // или точная дата (unix nano); имеет приоритет над Days
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in) != nil {
 		jsonErr(w, 400, "неверный запрос")
@@ -272,7 +274,12 @@ func (p *panel) addClient(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, 400, "неверный лимит скорости")
 		return
 	}
-	c, err := p.st.Add(in.Name, in.LimitMbps)
+	if in.Days < 0 || in.Days > 3650 {
+		jsonErr(w, 400, "срок от 0 до 3650 дней")
+		return
+	}
+	exp := expiryFromInput(in.ExpiresAt, in.Days, 0)
+	c, err := p.st.Add(in.Name, in.LimitMbps, exp)
 	if err != nil {
 		jsonErr(w, 400, err.Error())
 		return
@@ -286,6 +293,8 @@ func (p *panel) updateClient(w http.ResponseWriter, r *http.Request) {
 		Name      *string  `json:"name"`
 		Enabled   *bool    `json:"enabled"`
 		LimitMbps *float64 `json:"limit_mbps"`
+		ExpiresAt *int64   `json:"expires_at"` // точная дата (unix nano); 0 = сделать бессрочным
+		AddDays   *int     `json:"add_days"`   // продлить на N дней от max(сейчас, текущий срок)
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in) != nil {
 		jsonErr(w, 400, "неверный запрос")
@@ -303,6 +312,10 @@ func (p *panel) updateClient(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, 400, "неверный лимит скорости")
 		return
 	}
+	if in.AddDays != nil && (*in.AddDays < -3650 || *in.AddDays > 3650) {
+		jsonErr(w, 400, "продление от -3650 до 3650 дней")
+		return
+	}
 	c, ok := p.st.Update(r.PathValue("id"), func(c *Client) {
 		if in.Name != nil {
 			c.Name = *in.Name
@@ -312,6 +325,19 @@ func (p *panel) updateClient(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.LimitMbps != nil {
 			c.LimitMbps = *in.LimitMbps
+		}
+		if in.ExpiresAt != nil {
+			c.ExpiresAt = *in.ExpiresAt
+		}
+		if in.AddDays != nil {
+			base := time.Now().UnixNano()
+			if c.ExpiresAt > base {
+				base = c.ExpiresAt
+			}
+			c.ExpiresAt = base + int64(*in.AddDays)*int64(24*time.Hour)
+			if c.ExpiresAt <= time.Now().UnixNano() {
+				c.ExpiresAt = 0 // ушли в прошлое — трактуем как бессрочно, а не «сразу истёк»
+			}
 		}
 	})
 	if !ok {
@@ -327,6 +353,18 @@ func (p *panel) deleteClient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonOut(w, map[string]any{"ok": true})
+}
+
+// expiryFromInput сводит варианты ввода срока к абсолютному времени (unix nano).
+// Приоритет: точная дата expiresAt > срок в днях days > fallback. 0 = бессрочно.
+func expiryFromInput(expiresAt int64, days int, fallback int64) int64 {
+	if expiresAt > 0 {
+		return expiresAt
+	}
+	if days > 0 {
+		return time.Now().Add(time.Duration(days) * 24 * time.Hour).UnixNano()
+	}
+	return fallback
 }
 
 // connLink собирает ключ подключения buhta://… для приложения.
