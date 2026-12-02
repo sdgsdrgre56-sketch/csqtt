@@ -1,7 +1,7 @@
 name: Buhta Admin CI (build only)
 
 # Проверочная сборка ветки buhta-admin: компилирует Go-ядро (buhta-joiner)
-# и Android-приложение (buhta-mayak), НО не создаёт релиз. Нужна, чтобы
+# и Android-приложение (buhta-mayak), APK выкладывается как пре-релиз (не latest). Нужна, чтобы
 # проверять поэтапное вырезание ВК без выпуска APK в релизы.
 on:
   push:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -54,3 +54,13 @@ jobs:
           name: buhta-admin-debug-apk
           path: buhta-mayak/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: warn
+      - name: Publish pre-release (APK)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp buhta-mayak/app/build/outputs/apk/debug/app-debug.apk BuhtaAdmin.apk
+          gh release create "buhta-admin-${{ github.run_number }}" BuhtaAdmin.apk \
+            --title "buhta-admin-${{ github.run_number }}" \
+            --notes "Buhta Admin debug APK from ${{ github.sha }}" \
+            --target "${{ github.sha }}" \
+            --prerelease --latest=false
