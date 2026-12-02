@@ -234,6 +234,8 @@ class TunVpnService : VpnService() {
         sendJob?.cancel()
         runCatching { pumpSocket?.close() }
         val sock = java.net.DatagramSocket()
+        // Большие буферы: при всплесках (видео) ядро не теряет пакеты между насосом и движком.
+        runCatching { sock.receiveBuffer = 4 * 1024 * 1024; sock.sendBuffer = 4 * 1024 * 1024 }
         pumpSocket = sock
         upBytes.set(0); downBytes.set(0)
         for (i in 0 until 8) { upPer.set(i, 0); downPer.set(i, 0) }
@@ -253,6 +255,7 @@ class TunVpnService : VpnService() {
             } catch (_: Exception) {}
         }.apply { isDaemon = true }.start()
         Thread {
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
             val buf = ByteArray(32768)
             try {
                 while (!sock.isClosed) {
@@ -271,6 +274,7 @@ class TunVpnService : VpnService() {
             }
         }.start()
         Thread {
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
             val buf = ByteArray(32768)
             try {
                 while (!sock.isClosed) {
