@@ -27,7 +27,8 @@ import java.net.URL
  */
 private const val LOG_TAG = "Mayak"
 private const val APK_MIME = "application/vnd.android.package-archive"
-private val MAYAK_TAG = Regex("build-(\\d+)")
+// Бухта-админка обновляется по своему каналу mayak-admin-buhta-N (build-N людей и старого Маяка не трогаем).
+private val MAYAK_TAG = Regex("mayak-admin-buhta-(\\d+)")
 private val MAYAK_CLIENT_APK = Regex("Mayak-\\d+-[A-Za-z0-9_]+\\.apk")
 private val MAYAK_ADMIN_APK = Regex("MayakAdmin-\\d+-[A-Za-z0-9_]+\\.apk")
 

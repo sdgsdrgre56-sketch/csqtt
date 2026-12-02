@@ -2,7 +2,7 @@ name: Mayak Admin Buhta (build)
 
 # Ветка mayak-admin-buhta: Маяк Админ с Бухтой. Собирает ТОЛЬКО админ-издание.
 # Не трогает канал обновлений людей: нет релизов build-N и зеркала на Яндекс.Диск.
-# Пре-релиз mayak-admin-buhta-N выкладывается только при ручном запуске с publish=true.
+# Каждый push выкладывает пре-релиз mayak-admin-buhta-N: приложение само его находит и обновляется.
 
 on:
   push:
@@ -328,8 +328,8 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
 
-      - name: Publish pre-release (only on manual request)
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
+      - name: Publish pre-release (update channel of the app)
+        if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -339,4 +339,4 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease --latest=false \
             --title "Mayak Admin Buhta $MAYAK_BUILD_NUMBER" \
-            --notes "Admin edition from $GITHUB_SHA. Signing key: $SIGNING_KIND."
+            --notes "$(printf 'Что нового:\n- %s\n\n---\nAdmin edition from %s. Signing key: %s.' "$(git log -1 --pretty=%s | head -c 150)" "$GITHUB_SHA" "$SIGNING_KIND")"
