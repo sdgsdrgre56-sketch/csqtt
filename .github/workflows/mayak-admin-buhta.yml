@@ -208,9 +208,10 @@ jobs:
     needs: [native, server, wbstream]
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      MAYAK_BUILD_NUMBER: ${{ github.run_number }}
     steps:
+      # versionCode must exceed the installed Mayak Admin (build 89+), or Android refuses the update.
+      - name: Build number
+        run: echo "MAYAK_BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 500))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
 
       - uses: actions/setup-java@v5
