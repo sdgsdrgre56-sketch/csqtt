@@ -340,3 +340,74 @@ jobs:
             --prerelease --latest=false \
             --title "Mayak Admin Buhta $MAYAK_BUILD_NUMBER" \
             --notes "$(printf 'Что нового:\n- %s\n\n---\nAdmin edition from %s. Signing key: %s.' "$(git log -1 --pretty=%s | head -c 150)" "$GITHUB_SHA" "$SIGNING_KIND")"
+
+      # Mirror of the newest admin build (same as Mayak's: the app falls back to it when GitHub is unreachable).
+      # Copy of the newest build on the owner's public Yandex Disk folder "mayak", so Mayak can update
+      # itself on mobile networks with whitelists (GitHub is blocked there, Yandex is not).
+      # Whitelists let only small Yandex files through (under ~1 MB), so each APK is cut into 768 KB
+      # pieces "<Name>-<build>-NNN.part"; the app downloads them one by one, glues them and checks
+      # the size and SHA-256 from client.json/admin.json. Uses the Disk REST API with the OAuth token
+      # in secret YANDEX_TOKEN. Skipped when the secret is not set; never fails the build.
+      - name: Mirror to Yandex Disk
+        if: github.event_name == 'push' || inputs.publish
+        continue-on-error: true
+        env:
+          YANDEX_TOKEN: ${{ secrets.YANDEX_TOKEN }}
+        run: |
+          if [ -z "$YANDEX_TOKEN" ]; then
+            echo "Secret YANDEX_TOKEN is not set, skipping."
+            exit 0
+          fi
+          api="https://cloud-api.yandex.net/v1/disk/resources"
+          auth="Authorization: OAuth $YANDEX_TOKEN"
+          put() {  # $1 = local file, $2 = name inside disk:/mayak/
+            for attempt in 1 2 3; do
+              href=$(curl -sS --max-time 60 -H "$auth" --get --data-urlencode "path=disk:/mayak/$2" \
+                --data "overwrite=true" "$api/upload" | jq -r '.href // empty') || href=""
+              if [ -n "$href" ]; then
+                code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 300 -T "$1" "$href") || code="curl-error"
+                case "$code" in 2??) return 0 ;; esac
+              else
+                code="no upload link"
+              fi
+              sleep $((attempt * 3))
+            done
+            echo "::warning::Yandex Disk upload of $2 failed: $code"
+            return 1
+          }
+          whatsnew="$RUNNER_TEMP/whatsnew.txt"
+          git log -1 --pretty=%s | head -c 150 > "$whatsnew"; echo >> "$whatsnew"
+          # $1 = APK, $2 = name ("Mayak" or "MayakAdmin"), $3 = json file name on the Disk
+          mirror() {
+            work="$RUNNER_TEMP/parts-$2"
+            rm -rf "$work"; mkdir -p "$work"
+            split -b 786432 -d -a 3 "$1" "$work/$2-$MAYAK_BUILD_NUMBER-"
+            names=()
+            for piece in "$work"/*; do
+              name="$(basename "$piece").part"
+              put "$piece" "$name" || return 1
+              names+=("$name")
+            done
+            size=$(stat -c %s "$1")
+            sha=$(sha256sum "$1" | cut -d' ' -f1)
+            printf '%s\n' "${names[@]}" > "$work/names.txt"
+            jq -n --argjson build "$MAYAK_BUILD_NUMBER" --argjson size "$size" --arg sha256 "$sha" \
+              --rawfile parts "$work/names.txt" --rawfile notes "$whatsnew" \
+              '{build: $build, size: $size, sha256: $sha256,
+                parts: ($parts | split("\n") | map(select(length > 0))),
+                notes: ($notes | split("\n") | map(select(length > 0)))}' > "$work/$3"
+            put "$work/$3" "$3" || return 1
+            echo "Mirrored $2 build $MAYAK_BUILD_NUMBER: ${#names[@]} pieces, $size bytes"
+            # Remove pieces of older builds of this edition (the json no longer points to them).
+            curl -sS --max-time 60 -H "$auth" --get --data-urlencode "path=disk:/mayak" \
+              --data "limit=2000" --data "fields=_embedded.items.name" "$api" \
+              | jq -r --arg p "$2" --arg b "$MAYAK_BUILD_NUMBER" \
+                  '._embedded.items[]?.name | select(test("^" + $p + "-[0-9]+-[0-9]{3}\\.part$"))
+                   | select(startswith($p + "-" + $b + "-") | not)' \
+              | while read -r old; do
+                  curl -sS -o /dev/null --max-time 60 -X DELETE -H "$auth" --get \
+                    --data-urlencode "path=disk:/mayak/$old" --data "permanently=true" "$api" || true
+                done
+          }
+          # Mayak Admin always gets the newest build.
+          mirror "dist/MayakAdmin-$MAYAK_BUILD_NUMBER-arm64.apk" "MayakAdmin" "admin.json" || true
