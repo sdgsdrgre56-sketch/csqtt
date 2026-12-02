@@ -1126,6 +1126,8 @@ object TunnelManager {
         resetWorkerRecoveryState()
         startLogReader(identity)
         scheduleStartupDiagnostic(identity, context.applicationContext)
+        wdSeenDown = false
+        wdStallSince = 0L
         BuhtaLinks.markDown(BuhtaLinks.BASE_PORT)
         BuhtaLinks.total = targets.size.coerceAtLeast(1)
         pendingExtras = targets.drop(1)
@@ -1181,6 +1183,7 @@ object TunnelManager {
     private var wdLastUp = 0L
     private var wdLastDown = -1L
     private var wdStallSince = 0L
+    @Volatile private var wdSeenDown = false
     private var wdLastRestart = 0L
 
     private fun trafficWatchdog(up: Long, down: Long) {
@@ -1190,7 +1193,9 @@ object TunnelManager {
         val receiving = down > wdLastDown
         wdLastUp = up
         wdLastDown = down
-        if (receiving || !running.value || activeWorkers.value <= 0) {
+        if (receiving) wdSeenDown = true
+        // Сторожим только уже работавший туннель: пока ответов не было вовсе, идёт подключение, не обрыв.
+        if (receiving || !wdSeenDown || !running.value || activeWorkers.value <= 0) {
             wdStallSince = 0L
             return
         }
