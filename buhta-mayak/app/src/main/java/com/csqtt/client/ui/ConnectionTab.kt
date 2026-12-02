@@ -40,8 +40,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -65,6 +68,7 @@ import com.csqtt.client.VkHashValidationCodec
 import com.csqtt.client.newTunnelSessionId
 import com.csqtt.client.resolveConnectionSource
 import com.csqtt.client.showRaisedToast
+import com.csqtt.client.ui.components.ChristmasTree
 import com.csqtt.client.ui.components.CsqttScreen
 import com.csqtt.client.ui.design.CsqttShapes
 import com.csqtt.client.ui.utils.parseCsqttLink
@@ -315,13 +319,14 @@ private fun TunnelConnectionPanel(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.ic_c_logo),
-                contentDescription = when {
-                    tunnelStopping -> "Ожидание отключения VPN"
-                    tunnelRunning || autoPausedForWifi -> "Остановить VPN"
-                    else -> "Включить VPN"
-                },
+            // Новогодняя ёлочка вместо маяка: при включении гирлянда мигает, шарики на месте.
+            val treeDescription = when {
+                tunnelStopping -> "Ожидание отключения VPN"
+                tunnelRunning || autoPausedForWifi -> "Остановить VPN"
+                else -> "Включить VPN"
+            }
+            ChristmasTree(
+                active = activeVisual,
                 modifier = Modifier
                     .size(172.dp)
                     .clip(CsqttShapes.Pill)
@@ -329,17 +334,15 @@ private fun TunnelConnectionPanel(
                         enabled = canToggle,
                         onClick = onToggleTunnel,
                     )
-                    .scale(logoScale),
-                colorFilter = if (activeVisual) {
-                    null
-                } else {
-                    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-                },
-                alpha = when {
-                    activeVisual -> 1f
-                    canToggle -> 0.66f
-                    else -> 0.34f
-                },
+                    .scale(logoScale)
+                    .alpha(
+                        when {
+                            activeVisual -> 1f
+                            canToggle -> 0.66f
+                            else -> 0.34f
+                        },
+                    )
+                    .semantics { contentDescription = treeDescription },
             )
 
             Text(

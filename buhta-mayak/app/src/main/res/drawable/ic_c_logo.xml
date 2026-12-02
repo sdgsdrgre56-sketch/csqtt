@@ -1,41 +1,40 @@
-<!-- SPDX-FileCopyrightText: 2026 amurcanov -->
-<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
-
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <path
-        android:pathData="M 54,14 A 40,40 0 1,1 53.999,14 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="radial"
-                android:centerX="54"
-                android:centerY="54"
-                android:gradientRadius="40">
-                <item android:color="#250474FB" android:offset="0.0" />
-                <item android:color="#0A025ECB" android:offset="0.6" />
-                <item android:color="#00000000" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
+    <!-- Ёлочка для значка плитки и виджета -->
+    <group
+        android:scaleX="1"
+        android:scaleY="1"
+        android:translateX="4"
+        android:translateY="6">
 
-    <path
-        android:pathData="M36,28 H58 C70,28 76,34 76,42 C76,47 73,51 68,53 C74,55 78,59 78,66 C78,75 71,80 59,80 H36 Z M46,36 V49 H57 C62,49 65,47 65,42.5 C65,38 62,36 57,36 Z M46,58 V72 H58 C64,72 67,70 67,65 C67,60 64,58 58,58 Z"
-        android:fillType="evenOdd">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="28"
-                android:startY="36"
-                android:endX="78"
-                android:endY="72">
-                <item android:color="#4FA3FF" android:offset="0.0" />
-                <item android:color="#0474fb" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
+        <!-- ствол -->
+        <path android:fillColor="#8B5A2B" android:pathData="M44,86 H56 V95 H44 Z" />
+        <!-- ярусы -->
+        <path android:fillColor="#1F8F4F" android:pathData="M14,86 L50,40 L86,86 Z" />
+        <path android:fillColor="#27A85C" android:pathData="M22,64 L50,26 L78,64 Z" />
+        <path android:fillColor="#31C16B" android:pathData="M30,42 L50,14 L70,42 Z" />
+        <!-- гирлянды -->
+        <path android:strokeColor="#FFE08A" android:strokeWidth="1.2" android:strokeLineCap="round" android:pathData="M38,34 Q50,42 62,34" />
+        <path android:strokeColor="#FFE08A" android:strokeWidth="1.2" android:strokeLineCap="round" android:pathData="M33,50 Q50,60 67,50" />
+        <path android:strokeColor="#FFE08A" android:strokeWidth="1.2" android:strokeLineCap="round" android:pathData="M26,72 Q50,84 74,72" />
+        <!-- шарики -->
+        <path android:fillColor="#E84545" android:pathData="M34.8,60 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+        <path android:fillColor="#FFC83D" android:pathData="M58.8,60 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+        <path android:fillColor="#4DA3FF" android:pathData="M29.6,80 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
+        <path android:fillColor="#FF7ACB" android:pathData="M46.8,83 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+        <path android:fillColor="#E84545" android:pathData="M63.6,80 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
+        <!-- лампочки -->
+        <path android:fillColor="#FFD84D" android:pathData="M40.5,35.6 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        <path android:fillColor="#FF4D4D" android:pathData="M55.7,35.6 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        <path android:fillColor="#4DA3FF" android:pathData="M36.5,53.5 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        <path android:fillColor="#FF7ACB" android:pathData="M59.7,53.5 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        <path android:fillColor="#FFD84D" android:pathData="M30.5,75.3 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        <path android:fillColor="#FF4D4D" android:pathData="M65.7,75.3 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        <!-- звезда -->
+        <path android:fillColor="#FFC83D" android:pathData="M50,2.5 L51.65,6.74 L56.18,6.99 L52.66,9.87 L53.82,14.26 L50,11.8 L46.18,14.26 L47.34,9.87 L43.82,6.99 L48.35,6.74 Z" />
+    </group>
 </vector>
