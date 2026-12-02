@@ -3,11 +3,13 @@ package com.csqtt.client.ui.components
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -40,7 +42,8 @@ private fun bezier(p0: Offset, c: Offset, p2: Offset, t: Float): Offset {
 
 /**
  * Ёлочка с шариками и гирляндой вместо логотипа-маяка.
- * Пока [active] — гирлянда мигает, звезда пульсирует; в покое ёлка серая и неподвижная.
+ * При включении лампочки «зажигаются» (вспышка, как фонарь маяка), затем гирлянда мигает, звезда пульсирует;
+ * при выключении плавно гаснут, ёлка становится серой и неподвижной.
  * Рисуется в условной сетке 100×100 и масштабируется под размер.
  */
 @Composable
@@ -53,14 +56,23 @@ fun ChristmasTree(active: Boolean, modifier: Modifier = Modifier) {
         label = "garlandPhase",
     )
 
+    // 0 = погашена, 1 = горит; плавный переход создаёт эффект зажигания
+    val power by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(durationMillis = if (active) 650 else 450),
+        label = "power",
+    )
+
     Canvas(modifier = modifier) {
-        // phase читаем только когда ёлка включена: в покое перерисовок нет
-        val p = if (active) phase.value else 0f
+        // phase читаем только пока что-то горит: в покое перерисовок нет
+        val p = if (power > 0f) phase.value else 0f
+        // вспышка в момент зажигания: пик посередине перехода
+        val flash = sin(PI.toFloat() * power)
         val s = size.minDimension / 100f
         val ox = (size.width - 100f * s) / 2f
         val oy = (size.height - 100f * s) / 2f
         fun pt(x: Float, y: Float) = Offset(ox + x * s, oy + y * s)
-        fun tone(c: Color) = if (active) c else lerp(c, Idle, 0.9f)
+        fun tone(c: Color) = lerp(c, Idle, 0.9f * (1f - power))
 
         drawTree(::pt, s, ::tone)
 
@@ -99,10 +111,11 @@ fun ChristmasTree(active: Boolean, modifier: Modifier = Modifier) {
             listOf(0.12f, 0.37f, 0.63f, 0.88f).forEach { t ->
                 val pos = bezier(a, c, b, t)
                 val base = LightPalette[i % LightPalette.size]
-                val level = if (active) 0.25f + 0.75f * (0.5f + 0.5f * sin(2f * PI.toFloat() * (p + i * 0.21f))) else 0f
-                if (active) drawCircle(base.copy(alpha = 0.35f * level), radius = 4.2f * s, center = pos)
+                val twinkle = 0.25f + 0.75f * (0.5f + 0.5f * sin(2f * PI.toFloat() * (p + i * 0.21f)))
+                val level = (twinkle * power + flash * 0.6f).coerceIn(0f, 1f)
+                if (level > 0f) drawCircle(base.copy(alpha = 0.35f * level), radius = (4.2f + 2f * flash) * s, center = pos)
                 drawCircle(
-                    color = if (active) base.copy(alpha = 0.35f + 0.65f * level) else tone(base).copy(alpha = 0.55f),
+                    color = lerp(tone(base).copy(alpha = 0.55f), base.copy(alpha = 0.35f + 0.65f * level), power),
                     radius = 1.9f * s,
                     center = pos,
                 )
@@ -111,8 +124,9 @@ fun ChristmasTree(active: Boolean, modifier: Modifier = Modifier) {
         }
 
         // звезда на макушке
-        val glow = if (active) 0.6f + 0.4f * (0.5f + 0.5f * sin(2f * PI.toFloat() * p)) else 1f
-        if (active) drawCircle(Color(0xFFFFD84D).copy(alpha = 0.25f * glow), radius = 9f * s, center = pt(50f, 9f))
+        val pulse = 0.6f + 0.4f * (0.5f + 0.5f * sin(2f * PI.toFloat() * p))
+        val glow = (1f - power) + pulse * power
+        if (power > 0f) drawCircle(Color(0xFFFFD84D).copy(alpha = (0.25f * glow + 0.3f * flash).coerceIn(0f, 1f)), radius = (9f + 4f * flash) * s, center = pt(50f, 9f))
         drawPath(starPath(::pt), tone(Color(0xFFFFC83D)).copy(alpha = glow))
     }
 }
