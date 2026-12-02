@@ -289,26 +289,6 @@ internal fun AboutTab(settingsStore: SettingsStore? = null) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    // Call-tunnel test (DION / WB Stream): a separate screen that exists only in the admin edition.
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    android.content.Intent().setClassName(context, "com.csqtt.client.wb.WbStreamActivity"),
-                                )
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp),
-                    ) {
-                        Text("Туннель через звонки (тест)", fontWeight = FontWeight.SemiBold)
-                    }
-                    Text(
-                        text = "DION или WB Stream, отдельно от основного Маяка.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 

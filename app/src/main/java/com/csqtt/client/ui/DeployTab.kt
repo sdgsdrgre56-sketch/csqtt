@@ -82,8 +82,7 @@ internal data class DeployUiState(
     val showValidation: Boolean = false,
 ) {
     val portsValid: Boolean
-        get() = !manualPorts ||
-            (listOf(sshPort, peerPort, webPort).all(::isValidPort) && com.csqtt.client.ExtraPeerPorts.isValid(extraPorts))
+        get() = !manualPorts || isValidPort(sshPort)
 
     val authorizationConfigured: Boolean
         get() = webPanelConfigured
@@ -149,8 +148,8 @@ internal fun resolveServerPorts(
             ?: CsqttConstants.Network.DEFAULT_SSH_PORT,
         peer = peerPort.toIntOrNull()?.takeIf { it in 1..65535 }
             ?: CsqttConstants.Network.DEFAULT_SERVER_PEER_PORT,
-        web = webPort.toIntOrNull()?.takeIf { it in 1..65535 }
-            ?: CsqttConstants.Network.DEFAULT_SERVER_WEB_PORT,
+        // Панель Бухты всегда на 8787.
+        web = CsqttConstants.Network.DEFAULT_SERVER_WEB_PORT,
     )
 }
 

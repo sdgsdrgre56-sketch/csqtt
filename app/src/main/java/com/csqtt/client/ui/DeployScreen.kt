@@ -180,18 +180,10 @@ internal fun DeployScreen(
                             onCheckedChange = { onAction(DeployAction.SshKeysModeChanged(it)) },
                         )
                         CsqttSettingRow(
-                            title = "Ручные порты",
+                            title = "Другой SSH-порт",
                             checked = state.manualPorts,
                             enabled = !state.isDeploying,
                             onCheckedChange = { onAction(DeployAction.ManualPortsChanged(it)) },
-                        )
-                        CsqttSettingRow(
-                            title = "Установить в Docker",
-                            checked = state.dockerInstall,
-                            enabled = !state.isDeploying,
-                            onCheckedChange = { onAction(DeployAction.DockerInstallChanged(it)) },
-                            onInfoClick = { onAction(DeployAction.DockerInfo) },
-                            infoContentDescription = "О Docker-установке",
                         )
                     }
                 }
@@ -238,48 +230,7 @@ private fun ManualPortFields(
             keyboardType = KeyboardType.Number,
             modifier = Modifier.weight(1f),
         )
-        DeployTextField(
-            value = state.peerPort,
-            onValueChange = { onAction(DeployAction.PeerPortChanged(it)) },
-            label = "Порт туннеля",
-            placeholder = "46000",
-            enabled = !state.isDeploying,
-            isError = state.showValidation && !isValidPort(state.peerPort),
-            keyboardType = KeyboardType.Number,
-            modifier = Modifier.weight(1f),
-        )
-        DeployTextField(
-            value = state.webPort,
-            onValueChange = { onAction(DeployAction.WebPortChanged(it)) },
-            label = "Порт WEB-панели",
-            placeholder = "46002",
-            enabled = !state.isDeploying,
-            isError = state.showValidation && !isValidPort(state.webPort),
-            keyboardType = KeyboardType.Number,
-            modifier = Modifier.weight(1f),
-        )
     }
-    // Like in Квазар: extra high ports for the tunnel, redirected to the main one on the server.
-    DeployTextField(
-        value = state.extraPorts,
-        onValueChange = { onAction(DeployAction.ExtraPortsChanged(it)) },
-        label = "Доп. порты туннеля",
-        placeholder = "46001-46009 или 51234,52345",
-        enabled = !state.isDeploying,
-        isError = !com.csqtt.client.ExtraPeerPorts.isValid(state.extraPorts),
-        keyboardType = KeyboardType.Text,
-        trailingContent = {
-            TextButton(
-                onClick = { onAction(DeployAction.RandomExtraPorts) },
-                enabled = !state.isDeploying,
-            ) { Text("Случайные") }
-        },
-    )
-    Text(
-        text = "Потоки раскладываются по этим портам — помогает, если хостер режет много UDP-соединений с одного адреса. Пусто — только основной порт.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
     }
 }
 
