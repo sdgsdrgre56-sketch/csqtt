@@ -47,6 +47,7 @@ import com.csqtt.client.SettingsStore
 import com.csqtt.client.TunnelManager
 import com.csqtt.client.CsqttConstants
 import com.csqtt.client.R
+import com.csqtt.client.BuhtaRoom
 import com.csqtt.client.ui.dialogs.DeploySecretsDialog
 import com.csqtt.client.ui.dialogs.SshKeysDialog
 import com.csqtt.client.ui.dialogs.UninstallConfirmDialog
@@ -85,7 +86,7 @@ internal data class DeployUiState(
             (listOf(sshPort, peerPort, webPort).all(::isValidPort) && com.csqtt.client.ExtraPeerPorts.isValid(extraPorts))
 
     val authorizationConfigured: Boolean
-        get() = mainPasswordConfigured && webPanelConfigured
+        get() = webPanelConfigured
 
     val sshAuthReady: Boolean
         get() = sshLogin.isNotBlank() && if (sshKeysMode) sshKeysFilled == 1 else sshPassword.isNotBlank()
@@ -191,6 +192,9 @@ internal fun DeployTab(
     val savedServerPeerPort = savedSettings.serverPeerPort
     val savedServerWebPort = savedSettings.serverWebPort
     val savedExtraPorts = savedSettings.extraPeerPorts
+    val needRoom by DeployManager.needRoom.collectAsStateWithLifecycle()
+    var roomInput by rememberSaveable { mutableStateOf("") }
+    val savedRoomsForDialog by settingsStore.vkHashes.collectAsStateWithLifecycle(initialValue = "")
     val isDeploying by DeployManager.isDeploying.collectAsStateWithLifecycle()
     val deployProgress by DeployManager.deployProgress.collectAsStateWithLifecycle()
     val currentStep by DeployManager.currentStep.collectAsStateWithLifecycle()
@@ -326,7 +330,6 @@ internal fun DeployTab(
                     webPass = savedWebPassword,
                     peerPort = effectivePeerPort,
                     webPort = effectiveWebPort,
-                    extraPeerPorts = deployExtraPorts,
                     onProgress = DeployManager::updateProgress,
                     privateKey = deployPrivateKey,
                     keyPassphrase = deployKeyPassphrase,
@@ -410,6 +413,73 @@ internal fun DeployTab(
                 runCatching {
                     context.startService(Intent(context, TunnelService::class.java).apply { action = "DEPLOY_STOP" })
                 }.onFailure { DeployManager.writeError("Не удалось остановить foreground-режим удаления: ${it.message}") }
+            }
+        }
+    }
+
+    fun applyPanelCredentials(login: String, password: String) {
+        if (DeployManager.isDeploying.value) return
+        if (host.isBlank() || login.isBlank() || password.isBlank()) {
+            showDeployToast(context, "Сначала укажите IP сервера, логин и пароль панели")
+            return
+        }
+        if (!savedSshKeysMode && sshPassword.isBlank()) {
+            showDeployToast(context, "Введите SSH-пароль сервера, затем снова нажмите «Сохранить»")
+            return
+        }
+        val ports = resolveServerPorts(savedManualPorts, sshPort, peerPort, webPort)
+        DeployManager.startDeploy()
+        DeployManager.scope.launch {
+            val ok = performResetPanelPass(
+                context = context,
+                host = host,
+                user = sshLogin,
+                pass = if (savedSshKeysMode) "" else sshPassword,
+                port = ports.ssh,
+                webLogin = login,
+                webPass = password,
+                onProgress = DeployManager::updateProgress,
+                privateKey = if (savedSshKeysMode) savedSshPrivateKey else "",
+                keyPassphrase = if (savedSshKeysMode) savedSshKeyPassphrase else "",
+            )
+            if (ok) showDeployToast(context, "Логин и пароль панели применены")
+        }
+    }
+
+    fun startSetRoom(room: String) {
+        if (DeployManager.isDeploying.value) return
+        val ports = resolveServerPorts(savedManualPorts, sshPort, peerPort, webPort)
+        val key = if (savedSshKeysMode) savedSshPrivateKey else ""
+        val pass = if (savedSshKeysMode) "" else sshPassword
+        DeployManager.startDeploy()
+        DeployManager.scope.launch {
+            try {
+                context.startForegroundService(Intent(context, TunnelService::class.java).apply { action = "DEPLOY_START" })
+                val ok = performSetRoom(
+                    context = context,
+                    settingsStore = settingsStore,
+                    host = host,
+                    user = sshLogin,
+                    pass = pass,
+                    port = ports.ssh,
+                    room = room,
+                    webLogin = savedWebLogin,
+                    webPass = savedWebPassword,
+                    webPort = ports.web,
+                    onProgress = DeployManager::updateProgress,
+                    privateKey = key,
+                    keyPassphrase = if (savedSshKeysMode) savedSshKeyPassphrase else "",
+                )
+                if (ok) {
+                    showDeployToast(context, "Готово: сервер в комнате, ключ сохранён")
+                } else {
+                    val message = DeployManager.lastResult.value.ifBlank { "Ошибка настройки комнаты" }
+                    scope.launch { snackbarHostState.showSnackbar(message) }
+                }
+            } finally {
+                runCatching {
+                    context.startService(Intent(context, TunnelService::class.java).apply { action = "DEPLOY_STOP" })
+                }
             }
         }
     }
@@ -500,6 +570,38 @@ internal fun DeployTab(
         },
     )
 
+    LaunchedEffect(needRoom) { if (needRoom && roomInput.isBlank()) roomInput = savedRoomsForDialog }
+    if (needRoom && !isDeploying) {
+        AlertDialog(
+            onDismissRequest = { DeployManager.needRoom.value = false },
+            title = { Text("Комнаты сервера (потоки)") },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    Text("Одна строка — одна комната. Для скорости добавь ещё комнату новой строкой: сервер сам поднимет свой сервер и Стража в каждой, скорость сложится. Уже заданные комнаты подставлены ниже.")
+                    OutlinedTextField(
+                        value = roomInput,
+                        onValueChange = { roomInput = it },
+                        singleLine = false,
+                        minLines = 2,
+                        label = { Text("https://…/meet/… или UUID") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = BuhtaRoom.parseAll(roomInput).isNotEmpty(),
+                    onClick = {
+                        val r = roomInput.trim()
+                        DeployManager.needRoom.value = false
+                        startSetRoom(r)
+                    },
+                ) { Text("Продолжить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { DeployManager.needRoom.value = false }) { Text("Позже") }
+            },
+        )
+    }
     if (showSecretsDialog) {
         DeploySecretsDialog(
             settingsStore = settingsStore,
@@ -508,7 +610,7 @@ internal fun DeployTab(
             initialSshPass = sshPassword,
             initialWebLogin = savedWebLogin,
             initialWebPass = savedWebPassword,
-            onSaved = {},
+            onSaved = { login, password -> applyPanelCredentials(login, password) },
             onDismiss = { showSecretsDialog = false },
         )
     }

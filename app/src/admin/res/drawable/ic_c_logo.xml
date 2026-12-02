@@ -1,0 +1,40 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Ёлочка для значка плитки и виджета -->
+    <group
+        android:scaleX="1"
+        android:scaleY="1"
+        android:translateX="4"
+        android:translateY="6">
+
+        <!-- ствол -->
+        <path android:fillColor="#8B5A2B" android:pathData="M44,86 H56 V95 H44 Z" />
+        <!-- ярусы -->
+        <path android:fillColor="#1F8F4F" android:pathData="M14,86 L50,40 L86,86 Z" />
+        <path android:fillColor="#27A85C" android:pathData="M22,64 L50,26 L78,64 Z" />
+        <path android:fillColor="#31C16B" android:pathData="M30,42 L50,14 L70,42 Z" />
+        <!-- гирлянды -->
+        <path android:strokeColor="#FFE08A" android:strokeWidth="1.2" android:strokeLineCap="round" android:pathData="M38,34 Q50,42 62,34" />
+        <path android:strokeColor="#FFE08A" android:strokeWidth="1.2" android:strokeLineCap="round" android:pathData="M33,50 Q50,60 67,50" />
+        <path android:strokeColor="#FFE08A" android:strokeWidth="1.2" android:strokeLineCap="round" android:pathData="M26,72 Q50,84 74,72" />
+        <!-- шарики -->
+        <path android:fillColor="#E84545" android:pathData="M34.8,60 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+        <path android:fillColor="#FFC83D" android:pathData="M58.8,60 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+        <path android:fillColor="#4DA3FF" android:pathData="M29.6,80 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
+        <path android:fillColor="#FF7ACB" android:pathData="M46.8,83 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+        <path android:fillColor="#E84545" android:pathData="M63.6,80 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
+        <!-- лампочки -->
+        <path android:fillColor="#FFD84D" android:pathData="M40.5,35.6 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        <path android:fillColor="#FF4D4D" android:pathData="M55.7,35.6 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        <path android:fillColor="#4DA3FF" android:pathData="M36.5,53.5 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        <path android:fillColor="#FF7ACB" android:pathData="M59.7,53.5 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        <path android:fillColor="#FFD84D" android:pathData="M30.5,75.3 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        <path android:fillColor="#FF4D4D" android:pathData="M65.7,75.3 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        <!-- звезда -->
+        <path android:fillColor="#FFC83D" android:pathData="M50,2.5 L51.65,6.74 L56.18,6.99 L52.66,9.87 L53.82,14.26 L50,11.8 L46.18,14.26 L47.34,9.87 L43.82,6.99 L48.35,6.74 Z" />
+    </group>
+</vector>

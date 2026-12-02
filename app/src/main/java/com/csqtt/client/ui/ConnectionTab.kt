@@ -57,6 +57,7 @@ import com.csqtt.client.ConnectionStartPolicy
 import com.csqtt.client.CsqttConstants
 import com.csqtt.client.MayakConfig
 import com.csqtt.client.MayakLinks
+import androidx.compose.ui.draw.alpha
 import com.csqtt.client.ui.components.CsqttSegmentedControl
 import com.csqtt.client.WorkerCountPolicy
 import kotlinx.coroutines.flow.map
@@ -133,18 +134,16 @@ internal fun ConnectionTab(
         savedHashMode != null && savedHashMode != CsqttConstants.VkAutoHash.MODE_MANUAL
     )
     val vkTokenActive = savedVkAccessToken?.isNotBlank() == true
-    val hashesReady = hashSettingsLoaded && when {
-        csqttLinkMode && linkHashes.isNotEmpty() -> true
-        autoHashMode -> vkTokenActive
-        else -> manualHashes.isNotEmpty()
-    }
+    // Бухта: «хэш» — это комната Saby или ключ buhta://.
+    val roomReady = com.csqtt.client.BuhtaRoom.parse(vkHashes.trim()) != null
+    val hashesReady = roomReady
     val peerPortValid = !manualPortsEnabled || serverPeerPort in 1..65535
     val startBlocker = ConnectionStartPolicy.blocker(
         linkMode = csqttLinkMode,
         linkValid = parsedLink != null,
-        peerValid = com.csqtt.client.PeerHost.isValidInput(peer),
+        peerValid = true,
         peerPortValid = peerPortValid,
-        connectionPasswordSet = connectionPassword.isNotBlank(),
+        connectionPasswordSet = true,
         connectionPasswordReadable = tunnelAuthSettings.connectionPasswordState != StoredSecretState.Unreadable,
         hashesReady = hashesReady,
     )
@@ -152,18 +151,11 @@ internal fun ConnectionTab(
     // What is wrong with the VK hash in words a person can act on; null when it is fine.
     val hashNotice: String? = when {
         !hashSettingsLoaded -> null
-        csqttLinkMode && linkHashes.isNotEmpty() -> null
-        autoHashMode -> if (vkTokenActive) null else "Нужен вход в VK: без него маяк не может создать хэш"
-        manualHashes.isNotEmpty() -> null
-        vkHashes.isNotBlank() -> "Хэш VK устарел. Добавьте новый хэш в настройках"
-        else -> "Нужен хэш VK. Добавьте его в настройках"
+        roomReady -> null
+        vkHashes.isNotBlank() -> "Не похоже на ссылку комнаты Saby или ключ buhta://"
+        else -> "Нужна ссылка на комнату Saby или ключ. Добавьте её на вкладке «Туннель»"
     }
-    val hashStatus = when {
-        csqttLinkMode && linkHashes.isNotEmpty() -> "${linkHashes.size}/${CsqttConstants.Tunnel.MAX_VK_HASHES}"
-        autoHashMode && vkTokenActive -> "Авто"
-        autoHashMode -> "Токен"
-        else -> "${manualHashes.size}/${CsqttConstants.Tunnel.MAX_VK_HASHES}"
-    }
+    val hashStatus = if (roomReady) "Есть" else "Нет"
 
     fun startIntent(source: ConnectionSource, generationId: Long, salt: String, workersOverride: Int? = null): Intent =
         Intent(context, TunnelService::class.java).apply {
@@ -597,32 +589,51 @@ private fun TunnelConnectionPanel(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(contentAlignment = Alignment.BottomCenter) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_c_logo),
-                    contentDescription = when {
-                        tunnelStopping -> "Ожидание отключения VPN"
-                        tunnelRunning || autoPausedForWifi -> "Остановить VPN"
-                        else -> "Включить VPN"
-                    },
-                    modifier = Modifier
-                        .size(172.dp)
-                        .clip(CsqttShapes.Pill)
-                        .clickable(
-                            enabled = canToggle,
-                            onClick = onToggleTunnel,
-                        )
-                        .scale(logoScale),
-                    colorFilter = if (activeVisual) {
-                        null
-                    } else {
-                        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-                    },
-                    alpha = when {
-                        activeVisual -> 1f
-                        canToggle -> 0.66f
-                        else -> 0.34f
-                    },
-                )
+                if (com.csqtt.client.MayakConfig.ADMIN) {
+                    com.csqtt.client.ui.components.ChristmasTree(
+                        active = activeVisual,
+                        modifier = Modifier
+                            .size(172.dp)
+                            .clip(CsqttShapes.Pill)
+                            .clickable(enabled = canToggle, onClick = onToggleTunnel)
+                            .scale(logoScale)
+                            .alpha(
+                                when {
+                                    activeVisual -> 1f
+                                    canToggle -> 0.66f
+                                    else -> 0.34f
+                                }
+                            ),
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_c_logo),
+                        contentDescription = when {
+                            tunnelStopping -> "Ожидание отключения VPN"
+                            tunnelRunning || autoPausedForWifi -> "Остановить VPN"
+                            else -> "Включить VPN"
+                        },
+                        modifier = Modifier
+                            .size(172.dp)
+                            .clip(CsqttShapes.Pill)
+                            .clickable(
+                                enabled = canToggle,
+                                onClick = onToggleTunnel,
+                            )
+                            .scale(logoScale),
+                        colorFilter = if (activeVisual) {
+                            null
+                        } else {
+                            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+                        },
+                        alpha = when {
+                            activeVisual -> 1f
+                            canToggle -> 0.66f
+                            else -> 0.34f
+                        },
+                    )
+
+                }
                 // Mayak Admin: country of the server in use and how many streams are live right now.
                 if (MayakConfig.ADMIN && tunnelRunning) {
                     Text(

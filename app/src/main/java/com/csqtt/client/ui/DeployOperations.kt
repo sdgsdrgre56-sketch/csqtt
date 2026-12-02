@@ -5,6 +5,9 @@ package com.csqtt.client.ui
 
 import android.content.Context
 import com.csqtt.client.CsqttConstants
+import com.csqtt.client.BuhtaPanel
+import com.csqtt.client.SettingsStore
+import com.csqtt.client.BuhtaRoom
 import com.csqtt.client.DeployManager
 import com.csqtt.client.TunnelManager
 import net.schmizz.sshj.SSHClient as SshjClient
@@ -26,6 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 private const val CMD_TIMEOUT = CsqttConstants.Timeouts.DEPLOY_CMD_TIMEOUT_MS
@@ -553,6 +557,68 @@ private val BENIGN_STDERR = Regex(
 
 private fun isBenignStderr(line: String): Boolean = BENIGN_STDERR.containsMatchIn(line)
 
+private const val BUHTA_SCRIPT = "/tmp/buhta-deploy.sh"
+
+private suspend fun runBuhtaScript(
+    context: Context,
+    host: String, user: String, pass: String, port: Int,
+    privateKey: String, keyPassphrase: String,
+    action: String, room: String, panelUser: String, panelPass: String,
+    onProgress: (Float, String) -> Unit,
+    startProgress: Float,
+    title: String,
+): SSHExecResult {
+    var ssh: SshjClient? = null
+    var tmp: File? = null
+    try {
+        TunnelManager.beginDeployLog("$title: $host:$port")
+        onProgress(0.02f, "Подключение к серверу...")
+        val initialSsh = createSSHClient(host, user, pass, port, privateKey, keyPassphrase)
+        ssh = initialSsh
+        DeployManager.activeSession = initialSsh
+        val client = DeploySSHClient(initialSsh, pass) { stage ->
+            TunnelManager.addDeployInfoLog("Повторное SSH-подключение: $stage")
+            createSSHClient(host, user, pass, port, privateKey, keyPassphrase).also { ssh = it }
+        }
+        TunnelManager.addDeploySuccessLog("SSH-соединение установлено")
+        onProgress(0.08f, "Подготовка установщика...")
+        val file = File(context.cacheDir, "buhta-deploy-${System.nanoTime()}.sh")
+        tmp = file
+        context.assets.open("buhta-deploy.sh").use { i -> FileOutputStream(file).use { o -> i.copyTo(o) } }
+        client.upload(file, BUHTA_SCRIPT)
+        onProgress(startProgress, "$title...")
+        val args = "$action ${shellQuote(room)} ${shellQuote(panelUser)} ${shellQuote(panelPass)}"
+        return client.execResult(rootCommand("sh $BUHTA_SCRIPT $args"), timeout = CMD_TIMEOUT)
+    } finally {
+        try { ssh?.disconnect() } catch (_: Exception) {}
+        DeployManager.activeSession = null
+        runCatching { tmp?.delete() }
+    }
+}
+
+private fun finishDeploy(result: SSHExecResult, okText: String): Boolean {
+    return if (isSuccessfulDeployResult(result.exitStatus, result.output)) {
+        TunnelManager.addDeploySuccessLog(okText)
+        DeployManager.stopDeploy("success")
+        true
+    } else {
+        val msg = deployFailureMessage(result.exitStatus, result.output)
+        DeployManager.writeError("Deploy failed: exit=${result.exitStatus}\n${result.output.takeLast(1200)}")
+        TunnelManager.addDeployErrorLog(msg)
+        DeployManager.stopDeploy(msg)
+        false
+    }
+}
+
+private fun deployFailed(e: Exception): Boolean {
+    val friendly = friendlyDeployError(e.message)
+    DeployManager.writeError("Deploy error (${e.javaClass.simpleName}): ${e.message}")
+    TunnelManager.addDeployErrorLog(friendly)
+    DeployManager.stopDeploy(friendly)
+    return false
+}
+
+/** Шаг 1: ставит сервер и панель. Комнату приложение спросит после установки. */
 internal suspend fun performDeploy(
     context: Context,
     host: String, user: String, pass: String, port: Int,
@@ -563,133 +629,73 @@ internal suspend fun performDeploy(
     keyPassphrase: String = "",
     certificate: String = "",
     installInDocker: Boolean = false,
-    // Mayak Admin: "46001,46002,…" redirected to the tunnel port on the server; "" = none.
-    extraPeerPorts: String = "",
 ): Boolean = withContext(Dispatchers.IO) {
-    var ssh: SshjClient? = null
-    var tempDir: File? = null
     try {
-        TunnelManager.beginDeployLog("Начало установки на $host:$port")
-        onProgress(0.02f, "Подключение...")
-
-        TunnelManager.addDeployInfoLog("SSH/SFTP используют текущий системный маршрут")
-        TunnelManager.addDeployInfoLog("Подключение к VPS по SSH")
-        val initialSsh = createSSHClient(host, user, pass, port, privateKey, keyPassphrase)
-        ssh = initialSsh
-        DeployManager.activeSession = initialSsh
-        val sshClient = DeploySSHClient(initialSsh, pass) { stage ->
-            TunnelManager.addDeployInfoLog("Повторное SSH-подключение: $stage")
-            createSSHClient(host, user, pass, port, privateKey, keyPassphrase).also {
-                ssh = it
-            }
-        }
-        TunnelManager.addDeploySuccessLog("SSH-соединение установлено")
-
-        val architectureResult = sshClient.execResult("uname -m", timeout = 10000L)
-        if (architectureResult.exitStatus != 0) {
-            throw IOException("Не удалось определить архитектуру VPS: ${architectureResult.output.trim().take(160)}")
-        }
-        val serverArchitecture = serverArchitectureForMachine(architectureResult.output)
-        TunnelManager.addDeployInfoLog("Архитектура VPS: ${serverArchitecture.displayName}")
-
-        onProgress(0.05f, "Подготовка файлов...")
-        TunnelManager.addDeployInfoLog("Подготовка файлов установки")
-        val deviceId = TunnelManager.readDeviceId(context)
-
-        val workingDir = File(context.cacheDir, "deploy-${System.nanoTime()}")
-        tempDir = workingDir
-        if (!workingDir.mkdirs() && !workingDir.isDirectory) {
-            throw IOException("Не удалось создать временный каталог установки")
-        }
-        fun extractAsset(assetName: String): File {
-            val target = File(workingDir, assetName)
-            context.assets.open(assetName).use { input ->
-                FileOutputStream(target).use { output -> input.copyTo(output) }
-            }
-            if (!target.isFile || target.length() == 0L) {
-                throw IOException("Файл $assetName отсутствует или пуст в assets")
-            }
-            return target
-        }
-
-        val scriptFile = extractAsset("deploy.sh")
-        val serverFile = extractAsset(serverArchitecture.assetName)
-        val environmentFile = File(workingDir, "csqtt.env").apply {
-            writeText(
-                buildString {
-                    appendLine("CSQTT_WEB_USER=${deployEnvironmentValue(webLogin, installInDocker)}")
-                    appendLine("CSQTT_WEB_PASS=${deployEnvironmentValue(webPass, installInDocker)}")
-                }
-            )
-        }
-        val overridesFile = File(workingDir, "csqtt-deploy.json").apply {
-            writeText(
-                JSONObject()
-                    .put("main_password", mainPass)
-                    .put("device_id", deviceId)
-                    .toString()
-            )
-        }
-        TunnelManager.addDeploySuccessLog("Файлы установки подготовлены")
-
-        onProgress(0.06f, "Подготовка сервера...")
-        sshClient.upload(scriptFile, "/tmp/deploy.sh")
-
-        val deployEnvironment =
-            "env CSQTT_PEER_PORT=$peerPort CSQTT_SSH_PORT=$port CSQTT_WEB_PORT=$webPort " +
-                "CSQTT_DEPLOY_MODE=${deployMode(installInDocker)} " +
-                "CSQTT_EXTRA_PEER_PORTS=${shellQuote(extraPeerPorts.filter { it.isDigit() || it == ',' })}"
-        onProgress(0.10f, "Загрузка нового сервера...")
-        sshClient.upload(serverFile, "/tmp/.csqtt-upload-server")
-        sshClient.upload(environmentFile, "/tmp/.csqtt-upload-web.env")
-        sshClient.upload(overridesFile, "/tmp/.csqtt-upload-overrides.json")
-
-        onProgress(0.18f, "Установка нового сервера...")
-        TunnelManager.addDeployInfoLog("Запуск установщика на VPS")
-        val deployResult = sshClient.execResult(
-            rootCommand("$deployEnvironment bash /tmp/deploy.sh install"),
-            timeout = CMD_TIMEOUT
+        val r = runBuhtaScript(
+            context, host, user, pass, port, privateKey, keyPassphrase,
+            "install", "", webLogin, webPass, onProgress, 0.2f, "Установка сервера и панели",
         )
-        val output = deployResult.output
-
-        if (isSuccessfulDeployResult(deployResult.exitStatus, output)) {
-            TunnelManager.addDeploySuccessLog(
-                if (installInDocker) {
-                    "Установка завершена · Docker-контейнер CSQTT активен"
-                } else {
-                    "Установка завершена · служба CSQTT активна"
-                }
-            )
-            DeployManager.stopDeploy("success")
-            return@withContext true
-        } else {
-            DeployManager.writeError(
-                "Deploy failed: exit=${deployResult.exitStatus}, success marker=${output.contains("CSQTT_DEPLOY_OK")}" +
-                    "\n${output.takeLast(1200)}"
-            )
-            val failureMessage = deployFailureMessage(deployResult.exitStatus, output)
-            TunnelManager.addDeployErrorLog(failureMessage)
-            DeployManager.stopDeploy(failureMessage)
-            return@withContext false
+        val ok = finishDeploy(r, "Сервер и панель установлены")
+        if (ok && r.output.contains("Нужна ссылка на комнату")) {
+            onProgress(0.9f, "Нужна ссылка на комнату")
+            DeployManager.needRoom.value = true
         }
+        ok
     } catch (e: CancellationException) {
-        DeployManager.writeError("Deploy cancelled")
-        TunnelManager.addDeployWarningLog("установка отменена пользователем")
         DeployManager.stopDeploy("Установка отменена")
         throw e
     } catch (e: Exception) {
-        val friendly = friendlyDeployError(e.message)
-        DeployManager.writeError(
-            "Deploy error (${e.javaClass.simpleName}): ${e.message}\n" +
-                e.stackTraceToString().take(1200)
+        deployFailed(e)
+    }
+}
+
+/** Шаг 2: задаёт комнату на сервере, создаёт ключ в панели и сохраняет его как «комнату» клиента. */
+internal suspend fun performSetRoom(
+    context: Context,
+    settingsStore: SettingsStore,
+    host: String, user: String, pass: String, port: Int,
+    room: String, webLogin: String, webPass: String, webPort: Int,
+    onProgress: (Float, String) -> Unit,
+    privateKey: String = "",
+    keyPassphrase: String = "",
+): Boolean = withContext(Dispatchers.IO) {
+    try {
+        val targets = BuhtaRoom.parseAll(room)
+        if (targets.isEmpty()) throw IOException("Это не ссылка на комнату Saby Meet")
+        val roomsArg = targets.joinToString(",") { it.room }
+        val r = runBuhtaScript(
+            context, host, user, pass, port, privateKey, keyPassphrase,
+            "setroom", roomsArg, webLogin, webPass, onProgress, 0.3f,
+            if (targets.size > 1) "Запуск сервера в ${targets.size} комнатах" else "Запуск сервера в комнате",
         )
-        TunnelManager.addDeployErrorLog(friendly)
-        DeployManager.stopDeploy(friendly)
-        return@withContext false
-    } finally {
-        try { ssh?.disconnect() } catch (_: Exception) {}
-        DeployManager.activeSession = null
-        runCatching { tempDir?.deleteRecursively() }
+        if (!isSuccessfulDeployResult(r.exitStatus, r.output)) return@withContext finishDeploy(r, "")
+        val target = targets.first()
+        onProgress(0.8f, "Ключ подключения...")
+        var key: String? = Regex("BUHTA_KEY\\|(buhta://[A-Za-z0-9_=-]+)").find(r.output)?.groupValues?.get(1)
+        if (key == null) {
+            key = BuhtaPanel.autoKey(host, webPort, webLogin, webPass, "phone") { line ->
+                TunnelManager.addDeployInfoLog(line)
+            }
+        }
+        // Первая строка — ключ (в нём комната 1), дальше — остальные комнаты:
+        // приложение подставит этот же ключ и для них (сервер один, ключи общие).
+        val first = key ?: target.room
+        val save = (listOf(first) + targets.drop(1).map { it.room }).joinToString("\n")
+        settingsStore.saveParticipantTunnelSettings(save, targets.size)
+        if (targets.size > 1) TunnelManager.addDeploySuccessLog("Сервер запущен в ${targets.size} комнатах")
+        if (key != null) {
+            TunnelManager.addDeploySuccessLog("Ключ создан и сохранён в приложении")
+        } else {
+            TunnelManager.addDeployWarningLog("Ключ не создан — сохранена ссылка на комнату (режим без ключа)")
+        }
+        onProgress(1.0f, "Готово!")
+        DeployManager.stopDeploy("success")
+        true
+    } catch (e: CancellationException) {
+        DeployManager.stopDeploy("Отменено")
+        throw e
+    } catch (e: Exception) {
+        deployFailed(e)
     }
 }
 
@@ -702,55 +708,60 @@ internal suspend fun performUninstall(
     keyPassphrase: String = "",
     certificate: String = "",
 ): Boolean = withContext(Dispatchers.IO) {
-    var ssh: SshjClient? = null
-    var uninstallScript: File? = null
     try {
-        TunnelManager.beginDeployLog("Начало удаления с $host:$port")
-        onProgress(0.05f, "Подключение...")
-        TunnelManager.addDeployInfoLog("SSH/SFTP используют текущий системный маршрут")
-        TunnelManager.addDeployInfoLog("Подключение к VPS по SSH")
-        ssh = createSSHClient(host, user, pass, port, privateKey, keyPassphrase)
-        DeployManager.activeSession = ssh
-        val sshClient = DeploySSHClient(ssh, pass)
-        TunnelManager.addDeploySuccessLog("SSH-соединение установлено")
-
-        onProgress(0.15f, "Подготовка штатного удаления...")
-        TunnelManager.addDeployInfoLog("Загрузка штатного установщика CSQTT")
-        uninstallScript = File(context.cacheDir, "csqtt-uninstall-${System.nanoTime()}.sh")
-        context.assets.open("deploy.sh").use { input ->
-            FileOutputStream(uninstallScript).use { output -> input.copyTo(output) }
-        }
-        if (!uninstallScript.isFile || uninstallScript.length() == 0L) {
-            throw IOException("Не удалось подготовить штатный установщик CSQTT")
-        }
-        sshClient.upload(uninstallScript, "/tmp/deploy.sh")
-
-        onProgress(0.30f, "Удаление через deploy.sh...")
-        TunnelManager.addDeployInfoLog("Запуск серверного удаления")
-        sshClient.exec(
-            rootCommand("env CSQTT_PEER_PORT=$peerPort CSQTT_SSH_PORT=$port bash /tmp/deploy.sh uninstall"),
-            timeout = 30000L,
+        val r = runBuhtaScript(
+            context, host, user, pass, port, privateKey, keyPassphrase,
+            "uninstall", "", "", "", onProgress, 0.3f, "Удаление сервера",
         )
-
-        onProgress(1.0f, "Готово!")
-        TunnelManager.addDeploySuccessLog("Удаление CSQTT завершено")
-        DeployManager.stopDeploy("success")
-        return@withContext true
-
+        finishDeploy(r, "Сервер Бухты удалён")
     } catch (e: CancellationException) {
-        DeployManager.writeError("Uninstall cancelled")
-        TunnelManager.addDeployWarningLog("удаление отменено пользователем")
         DeployManager.stopDeploy("Удаление отменено")
         throw e
     } catch (e: Exception) {
-        val friendly = friendlyDeployError(e.message)
-        DeployManager.writeError("Uninstall error (${e.javaClass.simpleName}): ${e.message}")
-        TunnelManager.addDeployErrorLog(friendly)
-        DeployManager.stopDeploy(friendly)
-        return@withContext false
+        deployFailed(e)
+    }
+}
+
+/** Применяет логин и пароль веб-панели на уже установленном сервере. */
+internal suspend fun performResetPanelPass(
+    context: Context,
+    host: String, user: String, pass: String, port: Int,
+    webLogin: String, webPass: String,
+    onProgress: (Float, String) -> Unit,
+    privateKey: String = "",
+    keyPassphrase: String = "",
+): Boolean = withContext(Dispatchers.IO) {
+    try {
+        val r = runBuhtaScript(
+            context, host, user, pass, port, privateKey, keyPassphrase,
+            "resetpass", "", webLogin, webPass, onProgress, 0.4f, "Смена логина и пароля панели",
+        )
+        finishDeploy(r, "Логин и пароль панели применены на сервере")
+    } catch (e: CancellationException) {
+        DeployManager.stopDeploy("Отменено")
+        throw e
+    } catch (e: Exception) {
+        deployFailed(e)
+    }
+}
+
+/** Читает журнал сервера по SSH (данные из вкладки «Деплой») — для диагностики подключения. */
+internal suspend fun fetchServerJournal(context: Context): List<String> = withContext(Dispatchers.IO) {
+    val d = SettingsStore(context).deploySettingsSnapshot.first()
+    if (d.ip.isBlank()) return@withContext listOf("Сервер не указан во вкладке «Деплой»")
+    if (!d.sshKeysMode && d.sshPassword.isBlank()) return@withContext listOf("Нет SSH-пароля во вкладке «Деплой» — журнал сервера прочитать нельзя")
+    val port = d.sshPort.toIntOrNull() ?: 22
+    var ssh: SshjClient? = null
+    try {
+        ssh = createSSHClient(d.ip, d.sshLogin.ifBlank { "root" }, if (d.sshKeysMode) "" else d.sshPassword, port,
+            if (d.sshKeysMode) d.sshPrivateKey else "", if (d.sshKeysMode) d.sshKeyPassphrase else "")
+        val client = DeploySSHClient(ssh, d.sshPassword) { _ -> throw IOException("reconnect") }
+        val cmd = "for s in buhta buhta-link-0 buhta-link-1 buhta-keep-0 buhta-keep-1; do systemctl is-active ${'$'}s >/dev/null 2>&1 || continue; echo \"== ${'$'}s: ${'$'}(systemctl is-active ${'$'}s) ==\"; journalctl -u ${'$'}s --no-pager -n 6 -o cat 2>/dev/null | grep -v '^<' | cut -c1-180; done; grep BUHTA_ROOM /etc/buhta/panel.env"
+        val r = client.execResult(rootCommand(cmd), timeout = 30_000)
+        r.output.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    } catch (e: Exception) {
+        listOf("SSH к серверу не удался: ${e.message}")
     } finally {
-        try { ssh?.disconnect() } catch (_: Exception) {}
-        DeployManager.activeSession = null
-        uninstallScript?.delete()
+        runCatching { ssh?.disconnect() }
     }
 }
