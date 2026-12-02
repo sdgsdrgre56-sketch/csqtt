@@ -23,92 +23,34 @@ concurrency:
 
 jobs:
   native:
-    name: Native client (${{ matrix.abi }})
+    name: Buhta engine (Go, android/arm64)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - abi: arm64-v8a
-            triple: aarch64-linux-android
-          - abi: armeabi-v7a
-            triple: armv7-linux-androideabi
-          - abi: x86_64
-            triple: x86_64-linux-android
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-
-      # The native client only changes when rust-client/ changes, so reuse the
-      # previously built library instead of compiling it again on every push.
-      - id: libcache
-        uses: actions/cache@v5
+      - uses: actions/setup-go@v5
         with:
-          path: out
-          key: libclient-${{ matrix.abi }}-${{ hashFiles('rust-client/**') }}
-
-      - uses: dtolnay/rust-toolchain@master
-        if: steps.libcache.outputs.cache-hit != 'true'
-        with:
-          toolchain: 1.97.1
-          targets: ${{ matrix.triple }}
-
-      - uses: Swatinem/rust-cache@v2
-        if: steps.libcache.outputs.cache-hit != 'true'
-        with:
-          workspaces: rust-client -> ../build/native
-          key: ${{ matrix.abi }}
-
-      - name: Install build tools
-        if: steps.libcache.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build cmake
-          cargo install cargo-ndk --locked
-
-      - name: Locate Android NDK
-        if: steps.libcache.outputs.cache-hit != 'true'
-        run: |
-          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
-          if [ -z "$ndk" ] || [ ! -d "$ndk" ]; then
-            ndk=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
-          fi
-          test -d "$ndk"
-          echo "Using NDK: $ndk"
-          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
-
-      - name: Build libclient.so
-        if: steps.libcache.outputs.cache-hit != 'true'
-        working-directory: rust-client
+          go-version-file: buhta-joiner/go.mod
+          cache-dependency-path: buhta-joiner/go.sum
+      - name: Resolve Go dependencies
+        working-directory: buhta-joiner
+        run: go mod tidy
+      - name: Build libbuhta.so
+        working-directory: buhta-joiner
         env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/build/native
+          GOOS: android
+          GOARCH: arm64
+          CGO_ENABLED: '0'
         run: |
-          set -o pipefail
-          if ! cargo +1.97.1 ndk -t ${{ matrix.abi }} -P 26 build --release --locked 2>&1 | tee "$RUNNER_TEMP/native-build.log"; then
-            # Job logs are not readable from the outside, so surface the compiler errors as an annotation.
-            body=$(grep -v '^ *Compiling \|^ *Downloaded \|^ *Downloading ' "$RUNNER_TEMP/native-build.log" | grep -A16 '^error' | head -n 90 | cut -c1-220 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
-            echo "::error title=Native build failed (${{ matrix.abi }})::$body"
-            exit 1
-          fi
-
-      - name: Collect library
-        if: steps.libcache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "out/${{ matrix.abi }}"
-          cp "build/native/${{ matrix.triple }}/release/client" "out/${{ matrix.abi }}/libclient.so"
-
+          mkdir -p ../out/arm64-v8a
+          go build -trimpath -ldflags "-s -w -checklinkname=0" -o ../out/arm64-v8a/libbuhta.so .
       - name: Check library
-        run: |
-          ls -l "out/${{ matrix.abi }}"
-          test -s "out/${{ matrix.abi }}/libclient.so"
-
-      - uses: actions/upload-artifact@v7
+        run: test -s out/arm64-v8a/libbuhta.so
+      - uses: actions/upload-artifact@v4
         with:
-          name: libclient-${{ matrix.abi }}
-          path: out
+          name: libbuhta-arm64-v8a
+          path: out/
           if-no-files-found: error
-          retention-days: 3
 
   server:
     name: Server binaries
@@ -278,16 +220,14 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          pattern: libclient-*
+          pattern: libbuhta-*
           path: app/src/main/jniLibs
           merge-multiple: true
 
       - name: Check native libraries
         run: |
           ls -lR app/src/main/jniLibs
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            test -s "app/src/main/jniLibs/$abi/libclient.so"
-          done
+          test -s app/src/main/jniLibs/arm64-v8a/libbuhta.so
 
       # Server binaries go only into the admin edition, which can install them over SSH.
       - uses: actions/download-artifact@v8

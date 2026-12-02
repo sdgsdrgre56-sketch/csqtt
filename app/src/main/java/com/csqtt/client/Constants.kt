@@ -35,7 +35,7 @@ object CsqttConstants {
     }
 
     object Tunnel {
-        const val BINARY_NAME = "libclient.so"
+        const val BINARY_NAME = "libbuhta.so"
         const val PROCESS_ENV_EVENTS = "CSQTT_EVENTS"
 
         const val DEFAULT_FINGERPRINT = "firefox"

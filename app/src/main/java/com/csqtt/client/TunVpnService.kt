@@ -119,22 +119,27 @@ class TunVpnService : VpnService() {
 
             val builder = Builder()
                 .setSession(MayakConfig.APP_NAME)
-                .setMtu(CsqttConstants.Vpn.DEFAULT_MTU)
+                .setMtu(1200)
                 .addAddress(clientIp, 32)
                 .addRoute("0.0.0.0", 0)
 
+            val noDns = dns.isBlank() || dns.trim().equals("none", ignoreCase = true)
             var validDnsServers = 0
-            dns.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { dnsServer ->
-                try {
-                    builder.addDnsServer(dnsServer)
-                    validDnsServers++
-                } catch (e: Exception) {
-                    Log.w(TAG, "Invalid DNS server: $dnsServer")
+            if (!noDns) {
+                dns.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { dnsServer ->
+                    try {
+                        builder.addDnsServer(dnsServer)
+                        validDnsServers++
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Invalid DNS server: $dnsServer")
+                    }
                 }
-            }
-            if (validDnsServers == 0) {
-                failVpn("сервер передал некорректный DNS: $dns")
-                return
+                if (validDnsServers == 0) {
+                    failVpn("сервер передал некорректный DNS: $dns")
+                    return
+                }
+            } else {
+                Log.d(TAG, "DNS not set by app (системный DNS)")
             }
 
             if (isWhitelist) {
@@ -217,44 +222,76 @@ class TunVpnService : VpnService() {
         }
     }
 
+    @Volatile private var pumpSocket: java.net.DatagramSocket? = null
+    private val upBytes = java.util.concurrent.atomic.AtomicLong()
+    private val downBytes = java.util.concurrent.atomic.AtomicLong()
+    private val upPer = java.util.concurrent.atomic.AtomicLongArray(8)
+    private val downPer = java.util.concurrent.atomic.AtomicLongArray(8)
+
+    /** Бухта: гоняем IP-пакеты TUN <-> локальные UDP-порты движка. При нескольких
+     *  комнатах (потоках) раскладываем исходящие пакеты по всем готовым портам по кругу. */
     private fun sendTunFd(pfd: ParcelFileDescriptor, dns: String? = null) {
         sendJob?.cancel()
-        sendJob = serviceScope.launch {
-            var success = false
-            for (i in 1..20) {
-                val socket = android.net.LocalSocket()
-                try {
-                    socket.connect(android.net.LocalSocketAddress("csqtt_tun_uds", android.net.LocalSocketAddress.Namespace.ABSTRACT))
-                    socket.setFileDescriptorsForSend(arrayOf(pfd.fileDescriptor))
-                    socket.outputStream.write(1)
-                    socket.outputStream.flush()
-                    socket.soTimeout = 3_000
-                    if (socket.inputStream.read() != 1) {
-                        throw IllegalStateException("Rust-клиент не подтвердил TUN-интерфейс")
+        runCatching { pumpSocket?.close() }
+        val sock = java.net.DatagramSocket()
+        pumpSocket = sock
+        upBytes.set(0); downBytes.set(0)
+        for (i in 0 until 8) { upPer.set(i, 0); downPer.set(i, 0) }
+        val local = java.net.InetAddress.getByName("127.0.0.1")
+        val mainTarget = java.net.InetSocketAddress(local, BuhtaLinks.BASE_PORT)
+        val input = java.io.FileInputStream(pfd.fileDescriptor)
+        val output = java.io.FileOutputStream(pfd.fileDescriptor)
+        // keepalive: будим все готовые линки, чтобы они знали обратный адрес насоса
+        Thread {
+            try {
+                while (!sock.isClosed) {
+                    for (port in BuhtaLinks.readyPorts()) {
+                        try { sock.send(java.net.DatagramPacket(BuhtaLinks.KEEP_MAGIC, BuhtaLinks.KEEP_MAGIC.size, local, port)) } catch (_: Exception) {}
                     }
-                    Log.d(TAG, "Sent TUN fd to Rust client successfully")
-                    success = true
-                    recoveryAttempts = 0
-                    TunnelManager.onVpnInterfaceReady(dns)
-                    break
-                } catch (e: Exception) {
-                    Log.d(TAG, "Failed to connect to Rust client UDS, retrying: ${e.message}")
-                    delay(500)
-                } finally {
-                    runCatching { socket.close() }
+                    Thread.sleep(3000)
                 }
+            } catch (_: Exception) {}
+        }.apply { isDaemon = true }.start()
+        Thread {
+            val buf = ByteArray(32768)
+            try {
+                while (!sock.isClosed) {
+                    val n = input.read(buf)
+                    if (n <= 0) continue
+                    val k = BuhtaLinks.pickLink(buf, n)
+                    val dst = if (k == 0) mainTarget else java.net.InetSocketAddress(local, BuhtaLinks.BASE_PORT + k)
+                    try {
+                        sock.send(java.net.DatagramPacket(buf, 0, n, dst))
+                        upBytes.addAndGet(n.toLong())
+                        if (k in 0..7) upPer.addAndGet(k, n.toLong())
+                    } catch (_: Exception) {
+                    }
+                }
+            } catch (_: Exception) {
             }
-            if (!success) {
-                Log.e(TAG, "Could not send TUN fd to Rust client after 20 retries")
-                if (!dns.isNullOrBlank()) {
-                    TunnelManager.updateLog(
-                        "vpn_dns_delivery_error_$dns",
-                        "[SERVER] DNS не применён: ${dnsProfileName(dns)} — Rust-клиент не принял TUN-интерфейс",
-                        99,
-                        true,
-                    )
+        }.start()
+        Thread {
+            val buf = ByteArray(32768)
+            try {
+                while (!sock.isClosed) {
+                    val p = java.net.DatagramPacket(buf, buf.size)
+                    sock.receive(p)
+                    output.write(buf, 0, p.length)
+                    downBytes.addAndGet(p.length.toLong())
+                    val kk = p.port - BuhtaLinks.BASE_PORT
+                    if (kk in 0..7) downPer.addAndGet(kk, p.length.toLong())
                 }
-                recoverAfterFdFailure(pfd)
+            } catch (_: Exception) {
+            }
+        }.start()
+        sendJob = serviceScope.launch {
+            TunnelManager.onVpnInterfaceReady(dns)
+            while (true) {
+                delay(1000)
+                val per = (0 until 8).filter { upPer.get(it) + downPer.get(it) > 0 }.joinToString(" ") {
+                    "к${it + 1}:↑%.1f↓%.1f".format(upPer.get(it) / 1048576.0, downPer.get(it) / 1048576.0)
+                }
+                TunnelManager.reportBuhtaTraffic(upBytes.get(), downBytes.get(), per)
             }
         }
     }
@@ -275,7 +312,7 @@ class TunVpnService : VpnService() {
         } ?: return
         TunnelManager.onVpnInterfaceStopped()
         if (recoveryAttempts >= 2) {
-            failVpn("не удалось передать TUN fd Rust-клиенту после повторных попыток")
+            failVpn("не удалось передать TUN движку после повторных попыток")
             return
         }
         recoveryAttempts++
@@ -290,6 +327,8 @@ class TunVpnService : VpnService() {
     }
 
     private fun stopVpn() {
+        runCatching { pumpSocket?.close() }
+        pumpSocket = null
         sendJob?.cancel()
         sendJob = null
         synchronized(interfaceLock) {

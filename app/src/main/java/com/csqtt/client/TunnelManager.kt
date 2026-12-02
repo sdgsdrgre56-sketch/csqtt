@@ -110,6 +110,9 @@ object TunnelManager {
     private const val WORKER_ZERO_CONFIRMATION_MS = 4_000L
     private const val PANEL_SERVER_RESTART_DELAY_MS = 4_000L
     private const val STARTUP_DIAGNOSTIC_MS = 30_000L
+    @Volatile private var pendingExtras: List<BuhtaRoom.Target> = emptyList()
+    @Volatile private var extrasAppContext: Context? = null
+    @Volatile private var extrasStarted = false
     // A process that lived shorter than this counts toward the crash-loop
     // backoff; a longer-lived run resets it.
     private const val CRASH_RESTART_STABLE_MS = 30_000L
@@ -1036,28 +1039,11 @@ object TunnelManager {
 
     private fun startProcessLocked(context: Context, params: TunnelParams, epoch: Long) {
         if (!lifecycleState.canStart(epoch) || process != null) return
-        val hashList = params.vkHashes
-            .split(Regex("[,\\s\\n]+"))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .take(CsqttConstants.Tunnel.MAX_VK_HASHES)
-
-        val jsHashMode = params.vkHashMode == CsqttConstants.VkAutoHash.MODE_AUTO_JS
-        val jsAuthMode = params.vkAuthMode == CsqttConstants.VkAuth.MODE_AUTO_JS
-        if (jsAuthMode && !jsHashMode) {
-            failStartLocked("vk_js_mode_error", "Ошибка: режим работы Auto JS требует хеши Auto JS")
-            return
-        }
-        if (hashList.isEmpty() && !jsHashMode) {
-            failStartLocked("hash_error", "Ошибка: Хеш не указан")
-            return
-        }
-        if (jsHashMode && params.vkAccessToken.isBlank()) {
-            failStartLocked("vk_token_error", "Ошибка: VK access token не указан")
-            return
-        }
-        if (params.connectionPassword.isBlank()) {
-            failStartLocked("password_error", "Ошибка: пароль подключения не указан")
+        val jsHashMode = false
+        val targets = BuhtaRoom.parseAll(params.vkHashes)
+        val target = targets.firstOrNull()
+        if (target == null) {
+            failStartLocked("hash_error", "Ошибка: укажите ссылку на комнату Saby или ключ buhta://")
             return
         }
 
@@ -1067,55 +1053,20 @@ object TunnelManager {
             return
         }
 
-        val totalWorkers = WorkerCountPolicy.normalizeForHashValues(
-            params.workersPerHash,
-            hashList,
-            params.allowHashRedistribution || jsHashMode,
-        )
         val cmd = mutableListOf(
             binaryPath,
-            "-peer", params.peer,
-            "-n", totalWorkers.toString(),
-            "-listen", "${CsqttConstants.Network.LOCAL_LISTEN_HOST}:${params.port}",
-            "-tun-uds", "csqtt_tun_uds",
+            "-room", target.room,
+            "-tunnel", "client",
+            "-udp", "127.0.0.1:${BuhtaRoom.UDP_PORT}",
+            "-hold", "8760h",
+            "-timeout", "60s",
         )
-        if (hashList.isNotEmpty()) {
-            cmd.add("-vk")
-            cmd.add(hashList.joinToString(","))
+        if (target.key.isNotEmpty()) {
+            cmd.add("-key")
+            cmd.add(target.key)
         }
-        cmd.add("-vk-hash-mode")
-        cmd.add(params.vkHashMode)
-        if (params.allowHashRedistribution || jsHashMode) {
-            cmd.add("--allow-hash-redistribution")
-        }
-        if (params.fingerprint.isNotEmpty()) {
-            cmd.add("-fingerprint")
-            cmd.add(params.fingerprint)
-        }
-        if (params.clientIds.isNotEmpty()) {
-            cmd.add("-client-ids")
-            cmd.add(params.clientIds)
-        }
-        cmd.add("-obfs")
-        cmd.add(params.obfsMode)
-        cmd.add("-turn-transport")
-        cmd.add(params.turnTransport)
-        cmd.add("-vk-auth-mode")
-        cmd.add(params.vkAuthMode)
-        cmd.add("-device-id")
-        cmd.add(readDeviceId(context))
-        cmd.add("-password")
-        cmd.add(params.connectionPassword)
-        if (params.generationId > 0) {
-            cmd.add("-gen")
-            cmd.add(params.generationId.toString())
-        }
-        if (params.sessionSalt.isNotEmpty()) {
-            cmd.add("-salt")
-            cmd.add(params.sessionSalt)
-        }
-        cmd.add("-captcha-mode")
-        cmd.add(params.captchaMode)
+        if (BuhtaRoom.videoLane(context)) cmd.add("-video")
+        if (BuhtaRoom.relayOnly(context)) cmd.add("-relayonly")
 
         val pb = ProcessBuilder(cmd)
         pb.directory(context.filesDir)
@@ -1172,34 +1123,84 @@ object TunnelManager {
         activeWorkers.value = 0
         resetWorkerRecoveryState()
         startLogReader(identity)
-        scheduleStartupDiagnostic(identity)
+        scheduleStartupDiagnostic(identity, context.applicationContext)
+        BuhtaLinks.markDown(BuhtaLinks.BASE_PORT)
+        BuhtaLinks.total = targets.size.coerceAtLeast(1)
+        pendingExtras = targets.drop(1)
+        extrasAppContext = context.applicationContext
     }
 
-    private fun scheduleStartupDiagnostic(identity: ProcessIdentity) {
+    /** Строки Go-движка Бухты → события интерфейса Маяка. true = строка обработана. */
+    private fun handleBuhtaLine(line: String, identity: ProcessIdentity): Boolean {
+        if (line.startsWith("<") || line.contains("<-- ") || line.contains("--> ")) return true
+        // Шум движка (счётчики RTP, строки SDP) в лог не пускаем.
+        if (line.contains("[rtp] ") || Regex("^(\\S+ \\S+ )?[a-z]=").containsMatchIn(line) ||
+            line.contains("=== FULL") || line.contains("candidate gathered")) return true
+        if (line.contains("[status] signalling closed")) {
+            val why = line.substringAfter("signalling closed").substringBefore(", reconnecting").trim()
+            updateLog("buhta_drop_" + System.currentTimeMillis(), "[ОБРЫВ] Saby закрыл сигналку $why", 20, false, LogLevel.NET)
+            return true
+        }
+        if (line.contains("[status] connected")) {
+            val ip = Regex("ip=(\\d+\\.\\d+\\.\\d+\\.\\d+)").find(line)?.groupValues?.get(1) ?: "10.77.0.2"
+            identity.startupProgress.streamReady()
+            activeWorkers.value = 1
+            BuhtaLinks.markReady(BuhtaLinks.BASE_PORT)
+            val extras = pendingExtras
+            val ctx = extrasAppContext
+            if (extras.isNotEmpty() && ctx != null && !extrasStarted) {
+                extrasStarted = true
+                updateProcessLog(identity, "buhta_links", "[ПОТОКИ] Первая комната работает — подключаю ещё ${extras.size}", 20, false, LogLevel.NET)
+                BuhtaLinks.startExtras(ctx, extras) { l ->
+                    updateLog("buhta_link_" + l.hashCode(), l, 15, false, LogLevel.LOG)
+                }
+            }
+            updateProcessLog(identity, "buhta_connected", "[КОМНАТА] Сервер найден, туннель $ip ✓", 20, false, LogLevel.OK)
+            val cfg = "TUNCONF:$ip:${BuhtaRoom.dns(activeContext())}:"
+            config.value = cfg
+            activeScope.launch(Dispatchers.Main) {
+                if (isCurrent(identity)) ensureVpnStarted(cfg, identity)
+            }
+            return true
+        }
+        if (line.contains("waiting up to") && line.contains("session-initiate")) {
+            updateProcessLog(identity, "buhta_waiting", "[КОМНАТА] Вошли в комнату, ждём сервер…", 15, false)
+            return true
+        }
+        val clean = line.replace(Regex("^\\d{4}/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d(\\.\\d+)? "), "").take(200)
+        if (clean.isNotBlank()) {
+            updateProcessLog(identity, "buhta_raw_" + clean.hashCode(), "[ДВИЖОК] $clean", 15, false, LogLevel.LOG)
+        }
+        return true
+    }
+
+    /** Счётчики трафика из TUN-насоса (TunVpnService). */
+    fun reportBuhtaTraffic(up: Long, down: Long, per: String = "") {
+        val id = processIdentity ?: return
+        val totalMB = (up + down) / (1024.0 * 1024.0)
+        val streams = BuhtaLinks.readyPorts().size.coerceAtLeast(1)
+        activeWorkers.value = streams
+        val msg = "Потоков: $streams | Трафик: %.2f МБ".format(totalMB) + (if (per.isNotEmpty() && BuhtaLinks.total > 1) " | $per" else "")
+        stats.value = msg
+        updateProcessLog(id, "stats", "[СЕТЬ] $msg", 25, false, LogLevel.NET)
+    }
+
+    private fun scheduleStartupDiagnostic(identity: ProcessIdentity, appContext: Context) {
         activeScope.launch {
             delay(STARTUP_DIAGNOSTIC_MS)
             if (!isCurrent(identity) || activeWorkers.value > 0) return@launch
-            when (identity.startupProgress.stage()) {
-                TunnelStartupStage.WAITING_FOR_CREDENTIALS -> updateProcessLog(
-                    identity,
-                    "startup_waiting_credentials",
-                    "[ДИАГНОСТИКА] Rust-клиент запущен, но VK не выдал TURN-креды: проверьте сеть, токен и капчу",
-                    98,
-                    true,
-                )
-                TunnelStartupStage.WAITING_FOR_TURN_OR_PEER -> {
-                    updateProcessLog(
-                        identity,
-                        "startup_waiting_turn",
-                        "[ДИАГНОСТИКА] TURN-креды получены, но ни один allocation/handshake с сервером не завершился",
-                        98,
-                        true,
-                    )
-                    // VK answered and the server did not. If this link's access period is over,
-                    // drop it; otherwise, with several links, try the next server.
-                    if (!dropExpiredLink(identity)) switchToNextServer(identity)
-                }
-                TunnelStartupStage.READY -> Unit
+            updateProcessLog(
+                identity,
+                "buhta_no_server",
+                "[КОМНАТА] Сервер не отвечает в комнате. Проверь вкладку «Деплой»: сервер должен быть установлен и запущен в этой же комнате",
+                90,
+                true,
+                LogLevel.ERR,
+            )
+            updateProcessLog(identity, "srv_journal_hdr", "[СЕРВЕР] Читаю журнал сервера по SSH…", 90, false, LogLevel.LOG)
+            val lines = com.csqtt.client.ui.fetchServerJournal(appContext)
+            lines.forEachIndexed { i, l ->
+                updateProcessLog(identity, "srv_journal_$i", "[СЕРВЕР] $l", 90, false, LogLevel.LOG)
             }
         }
     }
@@ -1388,6 +1389,7 @@ object TunnelManager {
                             line
                         }
                     val lineTrim = stripped.trim()
+                    if (handleBuhtaLine(lineTrim, identity)) return@forEachLine
 
                     // Structured events are the common case under traffic:
                     // one startsWith check routes them out before all the
@@ -1688,7 +1690,7 @@ object TunnelManager {
                             val reason = lastDiagnostic?.let { " Причина: $it" }.orEmpty()
                             updateLog(
                                 "process_restart",
-                                "✗ Rust-клиент завершился (код ${exitCode ?: "?"}). Перезапуск...$reason",
+                                "✗ Движок Бухты завершился (код ${exitCode ?: "?"}). Перезапуск...$reason",
                                 50,
                                 true,
                             )
@@ -1856,6 +1858,8 @@ object TunnelManager {
             try { ctx.startService(stopIntent) } catch (_: Exception) {}
         }
         terminateProcessLocked(identity, finishVkCalls)
+        BuhtaLinks.stopExtras()
+        extrasStarted = false
         running.value = false
         stopping.value = false
         activeWorkers.value = 0

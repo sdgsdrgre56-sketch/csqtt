@@ -141,7 +141,7 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            keepDebugSymbols += "**/libclient.so"
+            keepDebugSymbols += "**/libbuhta.so"
             keepDebugSymbols += "**/libwbrelay.so"
             keepDebugSymbols += "**/libgojni.so"
             keepDebugSymbols += "**/libandroidx.graphics.path.so"
