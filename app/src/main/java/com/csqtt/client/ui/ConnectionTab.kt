@@ -155,7 +155,9 @@ internal fun ConnectionTab(
         vkHashes.isNotBlank() -> "Не похоже на ссылку комнаты Saby или ключ buhta://"
         else -> "Нужна ссылка на комнату Saby или ключ. Добавьте её на вкладке «Туннель»"
     }
-    val hashStatus = if (roomReady) "Есть" else "Нет"
+    val roomTargets = com.csqtt.client.BuhtaRoom.parseAll(vkHashes)
+    val hashStatus = if (roomTargets.isEmpty()) "Нет" else roomTargets.size.toString()
+    val encryptionStatus = if (roomTargets.any { it.key.isNotEmpty() }) "Ключ" else "Без ключа"
 
     fun startIntent(source: ConnectionSource, generationId: Long, salt: String, workersOverride: Int? = null): Intent =
         Intent(context, TunnelService::class.java).apply {
@@ -528,7 +530,7 @@ internal fun ConnectionTab(
                 configurationValid = isValid,
                 obfsMode = obfsMode,
                 hashStatus = hashStatus,
-                workMode = workModeDisplayName(vkAuthMode),
+                workMode = encryptionStatus,
                 settingsStore = settingsStore,
                 hashNotice = hashNotice,
                 hashesKnown = hashSettingsLoaded,
@@ -725,19 +727,19 @@ private fun TunnelConnectionStatusPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ConnectionStatusItem(
-                title = "Маскировка",
-                value = obfs,
+                title = "Связь",
+                value = "Бухта",
                 modifier = Modifier.weight(1f).padding(horizontal = 5.dp, vertical = 8.dp),
             )
             ConnectionStatusDivider()
             ConnectionStatusItem(
-                title = "Хеши",
+                title = "Комнат",
                 value = hashStatus,
                 modifier = Modifier.weight(1f).padding(horizontal = 5.dp, vertical = 8.dp),
             )
             ConnectionStatusDivider()
             ConnectionStatusItem(
-                title = "Режим кредов",
+                title = "Шифрование",
                 value = workMode,
                 modifier = Modifier.weight(1f).padding(horizontal = 5.dp, vertical = 8.dp),
             )

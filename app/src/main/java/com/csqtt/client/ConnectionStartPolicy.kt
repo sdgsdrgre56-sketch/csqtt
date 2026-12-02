@@ -6,7 +6,7 @@ internal enum class ConnectionStartBlocker(val message: String) {
     Port("указан некорректный порт сервера"),
     Password("не указан пароль подключения"),
     StoredSecret("не удалось прочитать сохранённый пароль подключения; введите его заново"),
-    Hashes("нет действующих VK хешей или VK токена"),
+    Hashes("нужна ссылка на комнату Saby или ключ buhta://"),
 }
 
 internal object ConnectionStartPolicy {

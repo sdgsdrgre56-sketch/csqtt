@@ -63,7 +63,7 @@ private suspend fun runMayakCheck(
 
     // The app itself is kept outside its own tunnel, so these two go straight
     // through the phone's network — exactly the path the tunnel needs.
-    val vkMillis = tcpConnectMillis("api.vk.com", 443)
+    val vkMillis = tcpConnectMillis("meet.saby.ru", 443)
     val webMillis = if (vkMillis != null) vkMillis else tcpConnectMillis("ya.ru", 443)
     lines += if (webMillis != null) {
         CheckLine("Интернет на телефоне", true, "есть")
@@ -71,16 +71,16 @@ private suspend fun runMayakCheck(
         CheckLine("Интернет на телефоне", false, "нет связи — проверьте мобильный интернет или Wi-Fi")
     }
     lines += when {
-        vkMillis != null -> CheckLine("VK", true, "отвечает за $vkMillis мс")
-        webMillis != null -> CheckLine("VK", false, "не отвечает, хотя интернет есть")
-        else -> CheckLine("VK", null, "проверим, когда появится интернет")
+        vkMillis != null -> CheckLine("Saby", true, "отвечает за $vkMillis мс")
+        webMillis != null -> CheckLine("Saby", false, "не отвечает, хотя интернет есть")
+        else -> CheckLine("Saby", null, "проверим, когда появится интернет")
     }
 
     if (hashesKnown) {
         lines += if (hashNotice == null) {
-            CheckLine("Хэш VK", true, "в порядке")
+            CheckLine("Комната Saby", true, "задана")
         } else {
-            CheckLine("Хэш VK", false, hashNotice)
+            CheckLine("Комната Saby", false, hashNotice)
         }
     }
 
