@@ -178,6 +178,40 @@ internal fun AboutTab(settingsStore: SettingsStore? = null) {
             // New version: what is new and "Обновить" (Wi-Fi only).
             MayakUpdateCard(onUpdate = { installing = it })
 
+            if (MayakConfig.ADMIN) {
+                AppSectionCard(
+                    contentPadding = PaddingValues(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Как получить ссылку Saby для подключения",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val steps = listOf(
+                        "Откройте saby.ru (или приложение Saby Meet) и зарегистрируйтесь: телефон или e-mail, подтвердите кодом. Нужен бесплатный личный кабинет.",
+                        "Зайдите в Saby Meet → «Встречи» и создайте видеовстречу (видеосовещание). Название любое, участников добавлять не нужно.",
+                        "Откройте созданную встречу и скопируйте ссылку на неё. Она выглядит так: https://meet.saby.ru/meet/…-…-…?video=true&meeting=…",
+                        "Вставьте ссылку в приложении: вкладка «Туннель» → поле комнаты. Одна строка — одна комната.",
+                        "Откройте вкладку «Сервер», введите SSH-данные и придумайте логин и пароль панели. Установка запустит сервер в этой комнате и создаст ключ подключения.",
+                        "Включите туннель. В журнале появится «Сервер найден, туннель … ✓».",
+                    )
+                    steps.forEachIndexed { i, s ->
+                        Text(
+                            text = "${i + 1}. $s",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        text = "Названия кнопок в Saby могут немного отличаться. Нужна именно ссылка встречи с адресом meet.saby.ru. " +
+                            "Встреча не должна быть удалена или закрыта, иначе ссылка перестанет работать. " +
+                            "Вторая комната даёт больше скорости, но нагружает сервер: на слабом VPS оставьте одну.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             if (MayakConfig.ADMIN && settingsStore != null) {
                 AppSectionCard(
                     contentPadding = PaddingValues(20.dp),
