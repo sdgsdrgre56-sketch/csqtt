@@ -110,6 +110,8 @@ object TunnelManager {
     private const val WORKER_ZERO_CONFIRMATION_MS = 4_000L
     private const val PANEL_SERVER_RESTART_DELAY_MS = 4_000L
     private const val STARTUP_DIAGNOSTIC_MS = 30_000L
+    private const val BUHTA_STALL_MS = 20_000L
+    private const val BUHTA_STALL_COOLDOWN_MS = 60_000L
     @Volatile private var pendingExtras: List<BuhtaRoom.Target> = emptyList()
     @Volatile private var extrasAppContext: Context? = null
     @Volatile private var extrasStarted = false
@@ -1175,8 +1177,39 @@ object TunnelManager {
     }
 
     /** Счётчики трафика из TUN-насоса (TunVpnService). */
+    // Сторож трафика: телефон шлёт, а ответов нет STALL_MS подряд при «подключённой» комнате.
+    private var wdLastUp = 0L
+    private var wdLastDown = -1L
+    private var wdStallSince = 0L
+    private var wdLastRestart = 0L
+
+    private fun trafficWatchdog(up: Long, down: Long) {
+        val now = System.currentTimeMillis()
+        if (up < wdLastUp || down < wdLastDown) { wdStallSince = 0L } // счётчики сброшены (новый насос)
+        val sending = up > wdLastUp
+        val receiving = down > wdLastDown
+        wdLastUp = up
+        wdLastDown = down
+        if (receiving || !running.value || activeWorkers.value <= 0) {
+            wdStallSince = 0L
+            return
+        }
+        if (sending && wdStallSince == 0L) wdStallSince = now
+        if (wdStallSince == 0L || now - wdStallSince < BUHTA_STALL_MS) return
+        if (now - wdLastRestart < BUHTA_STALL_COOLDOWN_MS) return
+        val ctx = activeContext() ?: return
+        wdLastRestart = now
+        wdStallSince = 0L
+        requestTransportRestart(
+            ctx,
+            "buhta_stall",
+            "[СТОРОЖ] Ответов из туннеля нет ${BUHTA_STALL_MS / 1000} с — переподключаю комнату",
+        )
+    }
+
     fun reportBuhtaTraffic(up: Long, down: Long, per: String = "") {
         val id = processIdentity ?: return
+        trafficWatchdog(up, down)
         val totalMB = (up + down) / (1024.0 * 1024.0)
         val streams = BuhtaLinks.readyPorts().size.coerceAtLeast(1)
         activeWorkers.value = streams
