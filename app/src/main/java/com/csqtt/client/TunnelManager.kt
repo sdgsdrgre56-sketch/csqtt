@@ -113,6 +113,16 @@ object TunnelManager {
     private const val BUHTA_STALL_MS = 60_000L
     private const val BUHTA_STALL_COOLDOWN_MS = 180_000L
     @Volatile private var pendingExtras: List<BuhtaRoom.Target> = emptyList()
+    @Volatile private var roomIndex = 0
+    @Volatile private var roomsCount = 1
+    @Volatile private var roomsKeyLast = ""
+
+    /** Переход на следующую (запасную) комнату; false — комната одна. */
+    private fun switchToNextRoom(): Boolean {
+        if (roomsCount < 2) return false
+        roomIndex = (roomIndex + 1).mod(roomsCount)
+        return true
+    }
     @Volatile private var extrasAppContext: Context? = null
     @Volatile private var extrasStarted = false
     // A process that lived shorter than this counts toward the crash-loop
@@ -1043,7 +1053,23 @@ object TunnelManager {
         if (!lifecycleState.canStart(epoch) || process != null) return
         val jsHashMode = false
         val targets = BuhtaRoom.parseAll(params.vkHashes)
-        val target = targets.firstOrNull()
+        // Вторая (и дальше) комната — запасная: работаем через одну, при отказе переходим на следующую.
+        val roomsKey = targets.joinToString(",") { it.room }
+        if (roomsKey != roomsKeyLast) {
+            roomsKeyLast = roomsKey
+            roomIndex = 0
+        }
+        roomsCount = targets.size
+        val target = if (targets.isEmpty()) null else targets[roomIndex.mod(targets.size)]
+        if (target != null && targets.size > 1) {
+            updateLog(
+                "buhta_room_pick",
+                "[КОМНАТА] Комната ${roomIndex.mod(targets.size) + 1} из ${targets.size}" +
+                    if (roomIndex.mod(targets.size) == 0) " (основная)" else " (запасная)",
+                20,
+                false,
+            )
+        }
         if (target == null) {
             failStartLocked("hash_error", "Ошибка: укажите ссылку на комнату Saby или ключ buhta://")
             return
@@ -1129,8 +1155,8 @@ object TunnelManager {
         wdSeenDown = false
         wdStallSince = 0L
         BuhtaLinks.markDown(BuhtaLinks.BASE_PORT)
-        BuhtaLinks.total = targets.size.coerceAtLeast(1)
-        pendingExtras = targets.drop(1)
+        BuhtaLinks.total = 1
+        pendingExtras = emptyList()
         extrasAppContext = context.applicationContext
     }
 
@@ -1220,10 +1246,15 @@ object TunnelManager {
         val ctx = activeContext() ?: return
         wdLastRestart = now
         wdStallSince = 0L
+        val switched = switchToNextRoom()
         requestTransportRestart(
             ctx,
-            "buhta_stall",
-            "[СТОРОЖ] Ответов из туннеля нет ${BUHTA_STALL_MS / 1000} с — переподключаю комнату",
+            if (switched) "buhta_room_failover" else "buhta_stall",
+            if (switched) {
+                "[СТОРОЖ] Ответов нет ${BUHTA_STALL_MS / 1000} с — переключаюсь на запасную комнату ${roomIndex + 1}"
+            } else {
+                "[СТОРОЖ] Ответов из туннеля нет ${BUHTA_STALL_MS / 1000} с — переподключаю комнату"
+            },
         )
     }
 
@@ -1242,6 +1273,14 @@ object TunnelManager {
         activeScope.launch {
             delay(STARTUP_DIAGNOSTIC_MS)
             if (!isCurrent(identity) || activeWorkers.value > 0) return@launch
+            if (switchToNextRoom()) {
+                requestTransportRestart(
+                    appContext,
+                    "buhta_room_failover",
+                    "[КОМНАТА] Комната не ответила за ${STARTUP_DIAGNOSTIC_MS / 1000} с — переключаюсь на комнату ${roomIndex + 1}",
+                )
+                return@launch
+            }
             updateProcessLog(
                 identity,
                 "buhta_no_server",
