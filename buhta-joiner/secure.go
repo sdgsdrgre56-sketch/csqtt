@@ -149,12 +149,12 @@ type secSession struct {
 	ip   [4]byte
 	send cipher.AEAD
 	recv cipher.AEAD
-	ctr  uint64
+	ctr  atomic.Uint64
 	win  replayWindow
 }
 
 func (s *secSession) seal(pkt []byte) []byte {
-	c := atomic.AddUint64(&s.ctr, 1)
+	c := s.ctr.Add(1)
 	out := make([]byte, dataHdr, dataHdr+len(pkt)+16)
 	out[0] = msgData
 	binary.BigEndian.PutUint16(out[1:], s.kid)

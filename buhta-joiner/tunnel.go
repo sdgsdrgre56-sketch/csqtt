@@ -59,10 +59,10 @@ type Tunnel struct {
 	vseq        uint16
 	vts         uint32
 	vpic        uint16
-	lastVideoRX int64 // unix nano: когда последний раз пришёл наш кадр по видео
-	peerVideoOK int64 // unix nano: когда собеседник последний раз сказал «вижу твоё видео»
-	rxVideo     uint64
-	txVideo     uint64
+	lastVideoRX atomic.Int64 // unix nano: когда последний раз пришёл наш кадр по видео
+	peerVideoOK atomic.Int64 // unix nano: когда собеседник последний раз сказал «вижу твоё видео»
+	rxVideo     atomic.Uint64
+	txVideo     atomic.Uint64
 }
 
 // videoOutTrack — исходящая видеодорожка, создаётся в AcceptAndConnect при -video.
@@ -73,7 +73,7 @@ const videoFreshness = 3 * time.Second
 func fresh(ns int64) bool { return ns != 0 && time.Since(time.Unix(0, ns)) < videoFreshness }
 
 // videoReady: можно ли слать данные по видео (собеседник подтвердил приём).
-func (t *Tunnel) videoReady() bool { return t.vtrack != nil && fresh(atomic.LoadInt64(&t.peerVideoOK)) }
+func (t *Tunnel) videoReady() bool { return t.vtrack != nil && fresh(t.peerVideoOK.Load()) }
 
 // vp8Wrap заворачивает кадр туннеля в видимость VP8-ключевого кадра 320x180,
 // чтобы мост Saby принял и переслал его как обычное видео.
@@ -102,7 +102,7 @@ func (t *Tunnel) writeVideoFrame(fr []byte) error {
 	if err := t.vtrack.WriteRTP(t.vp8Wrap(fr)); err != nil {
 		return err
 	}
-	atomic.AddUint64(&t.txVideo, 1)
+	t.txVideo.Add(1)
 	return nil
 }
 
@@ -233,7 +233,7 @@ func (t *Tunnel) rx(payload []byte, ssrc uint32) {
 		return // обычный звук других участников
 	}
 	if payload[0] == framePing && payload[1]&pingFlagSeesVideo != 0 {
-		atomic.StoreInt64(&t.peerVideoOK, time.Now().UnixNano())
+		t.peerVideoOK.Store(time.Now().UnixNano())
 	}
 	pkt, err := t.reassembler(ssrc).Push(payload, time.Now())
 	if err != nil || pkt == nil {
@@ -272,8 +272,8 @@ func tunnelRX(raw []byte, isVideo bool) {
 		if len(fr) < headerLen || (fr[0] != frameData && fr[0] != framePing) {
 			return
 		}
-		atomic.StoreInt64(&t.lastVideoRX, time.Now().UnixNano())
-		atomic.AddUint64(&t.rxVideo, 1)
+		t.lastVideoRX.Store(time.Now().UnixNano())
+		t.rxVideo.Add(1)
 		// видео-кадры собираем отдельно от аудио (ключ SSRC^1<<31 не пересекается)
 		t.rx(fr, p.SSRC^0x80000000)
 		return
@@ -322,7 +322,7 @@ func tunnelAttach(track *webrtc.TrackLocalStaticRTP) bool {
 		for i := 0; ; i++ {
 			time.Sleep(time.Second)
 			var flags byte
-			if fresh(atomic.LoadInt64(&t.lastVideoRX)) {
+			if fresh(t.lastVideoRX.Load()) {
 				flags |= pingFlagSeesVideo
 			}
 			if err := t.writeFrame(PingFrameFlags(flags)); err != nil {
@@ -339,7 +339,7 @@ func tunnelAttach(track *webrtc.TrackLocalStaticRTP) bool {
 			}
 			if i%10 == 9 {
 				log.Printf("[lane] видео: отправлено %d, принято %d кадров; приём у собеседника: %v",
-					atomic.LoadUint64(&t.txVideo), atomic.LoadUint64(&t.rxVideo), t.videoReady())
+					t.txVideo.Load(), t.rxVideo.Load(), t.videoReady())
 			}
 		}
 	}()
