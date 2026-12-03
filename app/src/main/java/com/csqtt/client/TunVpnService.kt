@@ -33,6 +33,7 @@ class TunVpnService : VpnService() {
     private var serviceDestroyed = false
 
     companion object {
+        @Volatile private var ipv6Broken = false
         private const val TAG = "TunVPN"
 
         @Volatile
@@ -117,80 +118,93 @@ class TunVpnService : VpnService() {
                 CsqttConstants.General.PACKAGE_VK_CALLS
             )
 
-            val builder = Builder()
-                .setSession(MayakConfig.APP_NAME)
-                .setMtu(1200)
-                .addAddress(clientIp, 32)
-                .addRoute("0.0.0.0", 0)
-            // IPv6 туннель не возит. Забираем его в VPN и выбрасываем: иначе приложения
-            // (YouTube и др.) пытаются IPv6 мимо туннеля, а в белых списках он закрыт — и висят.
-            runCatching {
-                builder.addAddress("fd77::2", 128)
-                builder.addRoute("::", 0)
-            }
-
-            val noDns = dns.isBlank() || dns.trim().equals("none", ignoreCase = true)
-            var validDnsServers = 0
-            if (!noDns) {
-                dns.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { dnsServer ->
-                    try {
-                        builder.addDnsServer(dnsServer)
-                        validDnsServers++
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Invalid DNS server: $dnsServer")
-                    }
+            var established: ParcelFileDescriptor? = null
+            // Старые телефоны (без IPv6 в ядре) падают «Cannot set address» — тогда без IPv6.
+            for (withV6 in if (ipv6Broken) listOf(false) else listOf(true, false)) {
+                val builder = Builder()
+                    .setSession(MayakConfig.APP_NAME)
+                    .setMtu(1200)
+                    .addAddress(clientIp, 32)
+                    .addRoute("0.0.0.0", 0)
+                // IPv6 туннель не возит. Забираем его в VPN и выбрасываем: иначе приложения
+                // (YouTube и др.) пытаются IPv6 мимо туннеля, а в белых списках он закрыт — и висят.
+                if (withV6) runCatching {
+                    builder.addAddress("fd77::2", 128)
+                    builder.addRoute("::", 0)
                 }
-                if (validDnsServers == 0) {
-                    failVpn("сервер передал некорректный DNS: $dns")
-                    return
-                }
-            } else {
-                Log.d(TAG, "DNS not set by app (системный DNS)")
-            }
 
-            if (isWhitelist) {
-                val installedIncluded = userSelected
-                    .filter { pkg ->
-                        pkg !in transportPackages && pkg !in directApps && isPackageInstalled(pkg)
-                    }
-                    .toSet()
-                if (installedIncluded.isEmpty()) {
-                    failVpn("Whitelist пуст: выберите хотя бы одно установленное приложение")
-                    return
-                } else {
-                    var includedCount = 0
-                    installedIncluded.forEach { pkg ->
+                val noDns = dns.isBlank() || dns.trim().equals("none", ignoreCase = true)
+                var validDnsServers = 0
+                if (!noDns) {
+                    dns.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { dnsServer ->
                         try {
-                            builder.addAllowedApplication(pkg)
-                            includedCount++
-                        } catch (error: Exception) {
-                            Log.w(TAG, "Unable to include $pkg in VPN", error)
+                            builder.addDnsServer(dnsServer)
+                            validDnsServers++
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Invalid DNS server: $dnsServer")
                         }
                     }
-                    if (includedCount == 0) {
-                        failVpn("Android не разрешил добавить выбранные приложения в whitelist")
+                    if (validDnsServers == 0) {
+                        failVpn("сервер передал некорректный DNS: $dns")
                         return
                     }
+                } else {
+                    Log.d(TAG, "DNS not set by app (системный DNS)")
                 }
-            } else {
-                try {
-                    builder.addDisallowedApplication(applicationContext.packageName)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Unable to exclude CSQTT UID from its VPN", e)
-                    failVpn("Android не разрешил исключить Маяк из собственного VPN")
-                    return
-                }
-                val excluded = transportPackages.toMutableSet()
-                excluded.addAll(userSelected)
-                excluded.addAll(directApps)
-                excluded
-                    .filter { it != applicationContext.packageName && isPackageInstalled(it) }
-                    .forEach { pkg ->
-                    try { builder.addDisallowedApplication(pkg) } catch (_: Exception) {}
-                }
-            }
 
-            val pfd = builder.establish()
+                if (isWhitelist) {
+                    val installedIncluded = userSelected
+                        .filter { pkg ->
+                            pkg !in transportPackages && pkg !in directApps && isPackageInstalled(pkg)
+                        }
+                        .toSet()
+                    if (installedIncluded.isEmpty()) {
+                        failVpn("Whitelist пуст: выберите хотя бы одно установленное приложение")
+                        return
+                    } else {
+                        var includedCount = 0
+                        installedIncluded.forEach { pkg ->
+                            try {
+                                builder.addAllowedApplication(pkg)
+                                includedCount++
+                            } catch (error: Exception) {
+                                Log.w(TAG, "Unable to include $pkg in VPN", error)
+                            }
+                        }
+                        if (includedCount == 0) {
+                            failVpn("Android не разрешил добавить выбранные приложения в whitelist")
+                            return
+                        }
+                    }
+                } else {
+                    try {
+                        builder.addDisallowedApplication(applicationContext.packageName)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Unable to exclude CSQTT UID from its VPN", e)
+                        failVpn("Android не разрешил исключить Маяк из собственного VPN")
+                        return
+                    }
+                    val excluded = transportPackages.toMutableSet()
+                    excluded.addAll(userSelected)
+                    excluded.addAll(directApps)
+                    excluded
+                        .filter { it != applicationContext.packageName && isPackageInstalled(it) }
+                        .forEach { pkg ->
+                        try { builder.addDisallowedApplication(pkg) } catch (_: Exception) {}
+                    }
+                }
+
+                established = try {
+                    builder.establish()
+                } catch (e: Exception) {
+                    if (!withV6) throw e
+                    Log.w(TAG, "establish with IPv6 failed, retry IPv4 only", e)
+                    ipv6Broken = true
+                    continue
+                }
+                break
+            }
+            val pfd = established
             if (pfd == null) {
                 Log.e(TAG, "VPN permission not granted")
                 failVpn("Android не создал VPN-интерфейс; проверьте разрешение VPN и Always-on VPN")
