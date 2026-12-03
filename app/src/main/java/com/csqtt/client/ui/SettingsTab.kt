@@ -621,6 +621,15 @@ internal fun SettingsTabContent(
                                 modifier = Modifier.padding(bottom = 12.dp),
                             )
                         }
+                    } else if (MayakConfig.SIMPLE_UI && parsedCsqttLink?.rooms?.isNotEmpty() == true) {
+                        // Бухта: ссылку как текст людям не показываем — только сервер и число комнат.
+                        Text(
+                            text = "Сервер ${parsedCsqttLink.host} · комнат: ${parsedCsqttLink.rooms.size}" +
+                                if (parsedCsqttLink.note.isNotBlank()) "\n${parsedCsqttLink.note}" else "",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        )
                     } else {
                     OutlinedTextField(
                         value = linkText,
@@ -657,7 +666,7 @@ internal fun SettingsTabContent(
                                     ""
                                 }
                                 if (!applyLinksText(pasted)) {
-                                    context.showRaisedToast("В буфере обмена нет ссылки csqtt://", Toast.LENGTH_SHORT)
+                                    context.showRaisedToast("В буфере обмена нет списка серверов", Toast.LENGTH_SHORT)
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),

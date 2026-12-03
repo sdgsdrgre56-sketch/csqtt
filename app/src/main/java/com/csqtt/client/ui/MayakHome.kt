@@ -573,7 +573,7 @@ private fun MayakWelcome(
                 Text("Ввести вручную", fontWeight = FontWeight.SemiBold)
             }
             Text(
-                text = "Ссылка начинается с csqtt://",
+                text = "Список серверов присылает администратор",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
