@@ -103,10 +103,24 @@ internal object MayakSyncAdmin {
      * есть адрес и комната). Шифруется общим секретом сборки. Возвращает текст для людей и отчёт.
      */
     suspend fun publishBuhtaServers(context: Context, store: SettingsStore): Pair<String, String> = withContext(Dispatchers.IO) {
+        // Одна комната — один сервер: если та же комната уже есть у сервера выше, этот не отправляем
+        // (два сервера в одной комнате мешают друг другу и гоняют трафик всем людям).
+        val profiles = store.adminPanelProfiles(MayakConfig.ADMIN_SERVERS)
+        val usedRooms = mutableSetOf<String>()
+        val sent = mutableListOf<String>()
+        val skipped = mutableListOf<String>()
         val links = (0 until MayakConfig.ADMIN_SERVERS).mapNotNull { index ->
-            val host = store.adminPanelProfiles(MayakConfig.ADMIN_SERVERS).getOrNull(index)?.host.orEmpty()
-            val rooms = BuhtaRoom.parseAll(store.roomsOf(index)).map { it.room }.distinct()
-            if (host.isBlank() || rooms.isEmpty()) return@mapNotNull null
+            val host = profiles.getOrNull(index)?.host.orEmpty()
+            val all = BuhtaRoom.parseAll(store.roomsOf(index)).map { it.room }.distinct()
+            if (host.isBlank() || all.isEmpty()) return@mapNotNull null
+            val rooms = all.filter { it !in usedRooms }
+            if (rooms.isEmpty()) {
+                skipped += "${index + 1} ($host): комната как у другого сервера"
+                return@mapNotNull null
+            }
+            if (sent.size >= BuhtaPeople.MAX_SERVERS) return@mapNotNull null
+            usedRooms += rooms
+            sent += "${index + 1} ($host): " + rooms.joinToString(", ") { it.take(8) }
             PanelApi.buildLink(
                 host = host,
                 peerPort = 1,
@@ -115,7 +129,7 @@ internal object MayakSyncAdmin {
                 country = ServerFlags.manual(context, host).orEmpty(),
                 rooms = rooms,
             )
-        }.take(BuhtaPeople.MAX_SERVERS)
+        }
         if (links.isEmpty()) throw SyncException("Нет серверов с адресом и комнатой Saby")
         val body = MayakSync.encrypt(
             MayakSync.encodeList(MayakSync.PersonList(System.currentTimeMillis() / 1000L, links)),
@@ -146,6 +160,8 @@ internal object MayakSyncAdmin {
             if (done.isNotEmpty()) append("Отправлено (${done.joinToString(", ")}). ")
             else append("Токенов нет — отправьте людям ссылку вручную (скопирована). ")
             if (failed.isNotEmpty()) append("Не получилось: ${failed.joinToString("; ")}")
+            append("\nОтправлены: ").append(sent.joinToString("; "))
+            if (skipped.isNotEmpty()) append("\nНе отправлены: ").append(skipped.joinToString("; "))
         }
         links.joinToString("\n") to report
     }
