@@ -1103,6 +1103,20 @@ object TunnelManager {
         pb.environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
         pb.environment()[CsqttConstants.Tunnel.PROCESS_ENV_EVENTS] = "1"
         pb.environment()["RAYON_NUM_THREADS"] = "2"
+        // DNS самой сети телефона (не VPN): в белых списках оператора Google DNS бывает закрыт.
+        runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            @Suppress("DEPRECATION")
+            val dns = cm.allNetworks.filter { n ->
+                cm.getNetworkCapabilities(n)?.let {
+                    it.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        !it.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+                } == true
+            }.flatMap { cm.getLinkProperties(it)?.dnsServers.orEmpty() }
+                .mapNotNull { (it as? java.net.Inet4Address)?.hostAddress }
+                .distinct()
+            if (dns.isNotEmpty()) pb.environment()["BUHTA_DNS"] = dns.joinToString(",")
+        }
 
         val ticket = lifecycleState.reserveProcess(epoch, process == null) ?: return
         val startedProcess = try {

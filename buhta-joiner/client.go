@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -23,16 +24,65 @@ import (
 var clientUDP = flag.String("udp", "127.0.0.1:17777", "локальный UDP-адрес для приложения (режим client)")
 
 func init() {
-	// На Android нет /etc/resolv.conf, и чистый Go-резолвер ничего не находит.
+	// На Android нет /etc/resolv.conf, и чистый Go-резолвер ничего не находит. Берём DNS телефона
+	// (приложение передаёт их в BUHTA_DNS), затем запасные. В мобильных сетях с белыми списками
+	// Google DNS (8.8.8.8) часто закрыт — поэтому проверяем, какой реально отвечает.
 	if runtime.GOOS == "android" {
+		dns := pickDNS()
 		net.DefaultResolver = &net.Resolver{
 			PreferGo: true,
 			Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
 				d := net.Dialer{Timeout: 3 * time.Second}
-				return d.DialContext(ctx, "udp", "8.8.8.8:53")
+				return d.DialContext(ctx, "udp", dns)
 			},
 		}
 	}
+}
+
+func dnsCandidates() []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return
+		}
+		if ip := net.ParseIP(s); ip != nil {
+			s = net.JoinHostPort(ip.String(), "53")
+		}
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, s := range strings.Split(os.Getenv("BUHTA_DNS"), ",") {
+		add(s)
+	}
+	for _, s := range []string{"77.88.8.8", "77.88.8.1", "8.8.8.8", "1.1.1.1"} {
+		add(s)
+	}
+	return out
+}
+
+// pickDNS возвращает первый DNS, который реально отвечает на запрос адреса Saby.
+func pickDNS() string {
+	cands := dnsCandidates()
+	for _, srv := range cands {
+		srv := srv
+		r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+			d := net.Dialer{Timeout: 2 * time.Second}
+			return d.DialContext(ctx, "udp", srv)
+		}}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_, err := r.LookupHost(ctx, "vcall.saby.ru")
+		cancel()
+		if err == nil {
+			log.Printf("[dns] %s", srv)
+			return srv
+		}
+		log.Printf("[dns] %s не отвечает: %v", srv, err)
+	}
+	return cands[0]
 }
 
 func runClient(t *Tunnel) {
