@@ -1497,6 +1497,8 @@ object TunnelManager {
                             line
                         }
                     val lineTrim = stripped.trim()
+                    // Последняя строка движка — это и есть причина, если он упадёт (log.Fatal).
+                    if (lineTrim.isNotBlank() && !lineTrim.startsWith("[")) lastDiagnostic = lineTrim.take(240)
                     if (handleBuhtaLine(lineTrim, identity)) return@forEachLine
 
                     // Structured events are the common case under traffic:
