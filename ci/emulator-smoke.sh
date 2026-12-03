@@ -81,7 +81,7 @@ else
   note "ОШИБКА: нет поля для кода"; fail=1
 fi
 
-adb shell input keyevent 4; sleep 1
+adb shell input keyevent 111; sleep 1  # спрятать клавиатуру (не «назад»: он закрывает приложение)
 for tab in "Ссылка" "Исключ" "Логи" "О прил"; do
   if tap_text "$tab"; then
     shot "05-вкладка-$tab"
