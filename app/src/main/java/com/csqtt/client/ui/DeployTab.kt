@@ -569,7 +569,14 @@ internal fun DeployTab(
         },
     )
 
-    LaunchedEffect(needRoom) { if (needRoom && roomInput.isBlank()) roomInput = savedRoomsForDialog }
+    // Подставляем только настоящие комнаты Saby: в старых профилях Маяка тут лежат хэши ВК.
+    LaunchedEffect(needRoom) {
+        if (needRoom && roomInput.isBlank()) {
+            roomInput = savedRoomsForDialog.split(Regex("[,\\s]+"))
+                .filter { com.csqtt.client.BuhtaRoom.parse(it) != null }
+                .joinToString("\n")
+        }
+    }
     if (needRoom && !isDeploying) {
         AlertDialog(
             onDismissRequest = { DeployManager.needRoom.value = false },
