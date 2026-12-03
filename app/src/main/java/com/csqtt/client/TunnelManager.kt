@@ -110,8 +110,8 @@ object TunnelManager {
     private const val WORKER_ZERO_CONFIRMATION_MS = 4_000L
     private const val PANEL_SERVER_RESTART_DELAY_MS = 4_000L
     private const val STARTUP_DIAGNOSTIC_MS = 30_000L
-    private const val BUHTA_STALL_MS = 20_000L
-    private const val BUHTA_STALL_COOLDOWN_MS = 60_000L
+    private const val BUHTA_STALL_MS = 60_000L
+    private const val BUHTA_STALL_COOLDOWN_MS = 180_000L
     @Volatile private var pendingExtras: List<BuhtaRoom.Target> = emptyList()
     @Volatile private var extrasAppContext: Context? = null
     @Volatile private var extrasStarted = false

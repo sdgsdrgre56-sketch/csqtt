@@ -59,10 +59,12 @@ private const val WAKE_LOCK_RENEWAL_WINDOW_MS = 60 * 1_000L
 private const val VK_PROBE_CONNECT_TIMEOUT_MS = 3_000
 private const val VK_PROBE_READ_TIMEOUT_MS = 3_000
 private val VK_PROBE_URLS = listOf(
-    // Бухта: сеть считается рабочей, если отвечает Saby (или любой из запасных адресов).
+    // Как в первой версии: сначала адреса ВК (они в белых списках мобильных операторов),
+    // потом Saby. Сеть рабочая, если ответил хоть один.
+    "https://login.vk.ru/",
+    "https://api.vk.com/",
+    "https://vk.ru/",
     "https://meet.saby.ru/",
-    "https://saby.ru/",
-    "https://ya.ru/",
 )
 
 private data class ResolvedVkHashes(
