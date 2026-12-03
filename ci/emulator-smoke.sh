@@ -40,9 +40,19 @@ note "установка"
 adb install -r -g "$APK" || { note "ОШИБКА установки"; exit 1; }
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 sleep 12
-# системные окна (уведомления и т.п.) закрываем
-for w in "Разрешить" "Allow" "Пропустить" "Понятно" "Позже"; do tap_text "$w" >/dev/null 2>&1 && sleep 2; done
+# системные окна (батарея, уведомления, обновление) закрываем, пока появляются
+dismiss() {
+  for round in 1 2 3 4; do
+    local hit=0
+    for w in "Allow" "Разрешить" "ALLOW" "Пропустить" "Понятно" "Позже" "Not now"; do
+      if [ -n "$(find_xy "$w")" ]; then tap_text "$w" >/dev/null 2>&1; hit=1; sleep 2; fi
+    done
+    [ $hit = 0 ] && break
+  done
+}
+dismiss; sleep 3; dismiss
 shot 01-главная
+dismiss
 
 if has_text "Нужен код активации\|Пробный доступ"; then note "OK: на главной просят код активации"; else note "ОШИБКА: нет блока кода активации"; fail=1; fi
 if has_text "VK\|ВК\|хэш\|Хэш"; then note "ОШИБКА: на главной есть упоминание ВК/хэшей"; fail=1; else note "OK: на главной нет ВК"; fi
