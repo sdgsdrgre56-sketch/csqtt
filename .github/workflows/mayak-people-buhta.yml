@@ -354,14 +354,92 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           kind="--draft"
-          if [ "${{ inputs.publish }}" = "true" ]; then kind="--prerelease"; fi
+          note="$(git log -1 --pretty=%s | head -c 150)"
+          if [ "${{ inputs.publish }}" = "true" ]; then kind="--prerelease"; note="Маяк теперь работает через Saby. Введите код активации от администратора"; fi
           tag="mayak-people-buhta-$MAYAK_BUILD_NUMBER"
           gh release create "$tag" dist/Mayak-*.apk \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             $kind --latest=false \
             --title "Маяк людям (Бухта) $MAYAK_BUILD_NUMBER" \
-            --notes "$(printf 'Что нового:\n- %s\n\n---\nPeople edition from %s. Signing key: %s.' "$(git log -1 --pretty=%s | head -c 150)" "$GITHUB_SHA" "$SIGNING_KIND")"
+            --notes "$(printf 'Что нового:\n- %s\n\n---\nPeople edition from %s. Signing key: %s.' "$note" "$GITHUB_SHA" "$SIGNING_KIND")"
+
+      # Рассылка людям (только вручную, publish=true): у старого Маяка людям (1.0.89) канал build-N.
+      - name: Old people channel (build-N) for Mayak 1.0.89
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$MAYAK_BUILD_NUMBER" "dist/Mayak-$MAYAK_BUILD_NUMBER-universal.apk" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "Маяк $MAYAK_BUILD_NUMBER (Бухта)" \
+            --notes "$(printf 'Что нового:\n- Маяк теперь работает через Saby. Введите код активации от администратора\n')"
+
+      - name: Mirror to Yandex Disk
+        if: inputs.publish
+        continue-on-error: true
+        env:
+          YANDEX_TOKEN: ${{ secrets.YANDEX_TOKEN }}
+          PEOPLE_NOTE: "Маяк теперь работает через Saby. Введите код активации от администратора"
+        run: |
+          if [ -z "$YANDEX_TOKEN" ]; then
+            echo "Secret YANDEX_TOKEN is not set, skipping."
+            exit 0
+          fi
+          api="https://cloud-api.yandex.net/v1/disk/resources"
+          auth="Authorization: OAuth $YANDEX_TOKEN"
+          put() {  # $1 = local file, $2 = name inside disk:/mayak/
+            for attempt in 1 2 3; do
+              href=$(curl -sS --max-time 60 -H "$auth" --get --data-urlencode "path=disk:/mayak/$2" \
+                --data "overwrite=true" "$api/upload" | jq -r '.href // empty') || href=""
+              if [ -n "$href" ]; then
+                code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 300 -T "$1" "$href") || code="curl-error"
+                case "$code" in 2??) return 0 ;; esac
+              else
+                code="no upload link"
+              fi
+              sleep $((attempt * 3))
+            done
+            echo "::warning::Yandex Disk upload of $2 failed: $code"
+            return 1
+          }
+          whatsnew="$RUNNER_TEMP/whatsnew.txt"
+          printf '%s\n' "$PEOPLE_NOTE" > "$whatsnew"
+          # $1 = APK, $2 = name ("Mayak" or "MayakAdmin"), $3 = json file name on the Disk
+          mirror() {
+            work="$RUNNER_TEMP/parts-$2"
+            rm -rf "$work"; mkdir -p "$work"
+            split -b 786432 -d -a 3 "$1" "$work/$2-$MAYAK_BUILD_NUMBER-"
+            names=()
+            for piece in "$work"/*; do
+              name="$(basename "$piece").part"
+              put "$piece" "$name" || return 1
+              names+=("$name")
+            done
+            size=$(stat -c %s "$1")
+            sha=$(sha256sum "$1" | cut -d' ' -f1)
+            printf '%s\n' "${names[@]}" > "$work/names.txt"
+            jq -n --argjson build "$MAYAK_BUILD_NUMBER" --argjson size "$size" --arg sha256 "$sha" \
+              --rawfile parts "$work/names.txt" --rawfile notes "$whatsnew" \
+              '{build: $build, size: $size, sha256: $sha256,
+                parts: ($parts | split("\n") | map(select(length > 0))),
+                notes: ($notes | split("\n") | map(select(length > 0)))}' > "$work/$3"
+            put "$work/$3" "$3" || return 1
+            echo "Mirrored $2 build $MAYAK_BUILD_NUMBER: ${#names[@]} pieces, $size bytes"
+            # Remove pieces of older builds of this edition (the json no longer points to them).
+            curl -sS --max-time 60 -H "$auth" --get --data-urlencode "path=disk:/mayak" \
+              --data "limit=2000" --data "fields=_embedded.items.name" "$api" \
+              | jq -r --arg p "$2" --arg b "$MAYAK_BUILD_NUMBER" \
+                  '._embedded.items[]?.name | select(test("^" + $p + "-[0-9]+-[0-9]{3}\\.part$"))
+                   | select(startswith($p + "-" + $b + "-") | not)' \
+              | while read -r old; do
+                  curl -sS -o /dev/null --max-time 60 -X DELETE -H "$auth" --get \
+                    --data-urlencode "path=disk:/mayak/$old" --data "permanently=true" "$api" || true
+                done
+          }
+          # Старый Маяк людям (client.json) и новый канал (people-buhta.json) — один и тот же APK.
+          mirror "dist/Mayak-$MAYAK_BUILD_NUMBER-universal.apk" "Mayak" "client.json" || true
+          put "$RUNNER_TEMP/parts-Mayak/client.json" "people-buhta.json" || true
 
   emulator:
     name: Emulator check (screens, activation code, crashes)
