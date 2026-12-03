@@ -692,6 +692,28 @@ internal suspend fun performSetRoom(
     }
 }
 
+/** Обновляет программу сервера Бухты до последней версии, не трогая комнаты, клиентов и пароли. */
+internal suspend fun performUpdateServer(
+    context: Context,
+    host: String, user: String, pass: String, port: Int,
+    privateKey: String = "",
+    keyPassphrase: String = "",
+): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+    try {
+        val r = runBuhtaScript(
+            context, host, user, pass, port, privateKey, keyPassphrase,
+            "update", "", "", "", { _, _ -> }, 0.3f, "Обновление сервера",
+        )
+        val ok = isSuccessfulDeployResult(r.exitStatus, r.output)
+        val build = Regex("buhta-build-(\\d+)").find(r.output)?.groupValues?.get(1)
+        ok to (if (ok) "обновлён" + (build?.let { " (сервер $it)" } ?: "") else deployFailureMessage(r.exitStatus, r.output))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false to friendlyDeployError(e.message)
+    }
+}
+
 internal suspend fun performUninstall(
     context: Context,
     host: String, user: String, pass: String, port: Int,

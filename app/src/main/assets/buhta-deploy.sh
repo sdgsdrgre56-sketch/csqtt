@@ -213,7 +213,12 @@ EOF
   ;;
 update)
   fetch
-  systemctl restart buhta
+  need ufw && ufw status 2>/dev/null | grep -q "Status: active" && ufw allow in on buhta0 to any port 8789 proto udp >/dev/null 2>&1
+  # все службы Бухты (одна комната или несколько: buhta, buhta-link-N, стражи)
+  for u in $(systemctl list-units --all --no-legend --plain 'buhta*.service' 2>/dev/null | awk '{print $1}'); do
+    systemctl restart "$u" 2>/dev/null
+  done
+  systemctl is-active --quiet buhta || systemctl restart buhta
   echo "[OK] Обновлено и перезапущено"
   echo "CSQTT_DEPLOY_OK"
   ;;

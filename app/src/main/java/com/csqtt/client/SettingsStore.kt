@@ -16,6 +16,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -392,6 +393,23 @@ class SettingsStore(context: Context) {
             sshCertificate = readSecret(prefs, SSH_CERTIFICATE_ENCRYPTED, SSH_CERTIFICATE, profile),
         )
     }.onIo()
+    /** Данные деплоя сервера [profile] (для «Обновить все серверы»). */
+    internal suspend fun deploySnapshotFor(profile: Int): DeploySettingsSnapshot = withContext(Dispatchers.IO) {
+        val prefs = dataStore.data.first()
+        DeploySettingsSnapshot(
+            profile = profile,
+            ip = prefs[getProfileKey(DEPLOY_IP, profile)] ?: "",
+            sshLogin = prefs[getProfileKey(DEPLOY_LOGIN, profile)] ?: "",
+            sshPassword = readSecret(prefs, DEPLOY_PASSWORD_ENCRYPTED, DEPLOY_PASSWORD, profile),
+            sshPort = prefs[getProfileKey(DEPLOY_SSH_PORT, profile)]
+                ?.ifBlank { CsqttConstants.Network.DEFAULT_SSH_PORT.toString() }
+                ?: CsqttConstants.Network.DEFAULT_SSH_PORT.toString(),
+            sshKeysMode = prefs[getProfileKey(SSH_KEYS_MODE, profile)] ?: false,
+            sshPrivateKey = readSecret(prefs, SSH_PRIVATE_KEY_ENCRYPTED, SSH_PRIVATE_KEY, profile),
+            sshKeyPassphrase = readSecret(prefs, SSH_KEY_PASSPHRASE_ENCRYPTED, SSH_KEY_PASSPHRASE, profile),
+        )
+    }
+
     internal val tunnelAuthSnapshot: Flow<TunnelAuthSnapshot> = dataStore.data.map { prefs ->
         val profile = prefs[ACTIVE_PROFILE] ?: 0
         val connectionPassword = readConnectionPasswordState(prefs, profile)

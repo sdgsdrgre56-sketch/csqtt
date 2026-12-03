@@ -50,6 +50,8 @@ internal fun BuhtaAdminPeopleCard(settingsStore: SettingsStore) {
     var code by remember { mutableStateOf("") }
     var sendReport by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
+    var updating by remember { mutableStateOf(false) }
+    var updateLines by remember { mutableStateOf(listOf<String>()) }
 
     AppSectionCard(
         contentPadding = PaddingValues(20.dp),
@@ -118,5 +120,42 @@ internal fun BuhtaAdminPeopleCard(settingsStore: SettingsStore) {
             },
         ) { Text(if (sending) "Отправляю…" else "Отправить серверы людям", fontWeight = FontWeight.Bold) }
         sendReport?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+
+        Text(
+            "Обновить все серверы: по очереди ставит последнюю версию сервера Бухты на каждый " +
+                "сохранённый сервер. Комнаты, клиенты и пароли не меняются.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(
+            enabled = !updating,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                updating = true
+                updateLines = emptyList()
+                scope.launch {
+                    for (profile in 0 until com.csqtt.client.MayakConfig.ADMIN_SERVERS) {
+                        val s = settingsStore.deploySnapshotFor(profile)
+                        if (s.ip.isBlank() || s.sshLogin.isBlank()) continue
+                        if (s.sshPassword.isBlank() && s.sshPrivateKey.isBlank()) {
+                            updateLines = updateLines + "Сервер ${profile + 1} (${s.ip}): нет пароля SSH — пропущен"
+                            continue
+                        }
+                        updateLines = updateLines + "Сервер ${profile + 1} (${s.ip}): обновляю…"
+                        val (ok, msg) = com.csqtt.client.ui.performUpdateServer(
+                            context,
+                            s.ip, s.sshLogin, s.sshPassword, s.sshPort.toIntOrNull() ?: 22,
+                            privateKey = if (s.sshKeysMode) s.sshPrivateKey else "",
+                            keyPassphrase = if (s.sshKeysMode) s.sshKeyPassphrase else "",
+                        )
+                        updateLines = updateLines.dropLast(1) +
+                            "Сервер ${profile + 1} (${s.ip}): ${if (ok) "✓ " else "✗ "}$msg"
+                    }
+                    if (updateLines.isEmpty()) updateLines = listOf("Нет сохранённых серверов с SSH")
+                    updating = false
+                }
+            },
+        ) { Text(if (updating) "Обновляю серверы…" else "Обновить все серверы", fontWeight = FontWeight.Bold) }
+        updateLines.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
 }
