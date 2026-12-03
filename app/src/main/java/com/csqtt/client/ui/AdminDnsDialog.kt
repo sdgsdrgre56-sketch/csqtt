@@ -70,7 +70,6 @@ private data class DnsPreset(
 )
 
 private val DnsPresets = listOf(
-    DnsPreset("Yandex", "77.88.8.8", "77.88.8.1", "yandex"),
     DnsPreset("Cloudflare", "1.1.1.1", "1.0.0.1", "cloudflare"),
     DnsPreset("Google", "8.8.8.8", "8.8.4.4", "google"),
     DnsPreset("AdGuard (без рекламы)", "94.140.14.14", "94.140.15.14", "adguard"),
@@ -83,8 +82,6 @@ private val DnsPresets = listOf(
     DnsPreset("NextDNS", "45.90.28.181", "45.90.30.181", "nextdns"),
     DnsPreset("BI.ZONE", "195.208.6.1", "195.208.7.1", "bizone"),
     DnsPreset("НСДИ", "195.208.4.1", "195.208.5.1", "nsdi"),
-    DnsPreset("Yandex Безопасный", "77.88.8.88", "77.88.8.2"),
-    DnsPreset("Yandex Семейный", "77.88.8.7", "77.88.8.3"),
     DnsPreset("Cloudflare без вредоносных", "1.1.1.2", "1.0.0.2"),
     DnsPreset("Cloudflare Семейный", "1.1.1.3", "1.0.0.3"),
     DnsPreset("AdGuard Семейный", "94.140.14.15", "94.140.15.16"),

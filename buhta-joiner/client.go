@@ -24,7 +24,7 @@ var clientUDP = flag.String("udp", "127.0.0.1:17777", "локальный UDP-а
 
 func init() {
 	// На Android нет /etc/resolv.conf, и чистый Go-резолвер ничего не находит. Берём DNS телефона
-	// (приложение передаёт их в BUHTA_DNS), затем запасные. В мобильных сетях с белыми списками
+	// (приложение передаёт их в BUHTA_DNS), затем запасные (Google, Cloudflare). В мобильных сетях с белыми списками
 	// Google DNS (8.8.8.8) часто закрыт — поэтому проверяем, какой реально отвечает.
 	if onAndroid() {
 		dns := pickDNS()
@@ -57,7 +57,7 @@ func dnsCandidates() []string {
 	for _, s := range strings.Split(os.Getenv("BUHTA_DNS"), ",") {
 		add(s)
 	}
-	for _, s := range []string{"77.88.8.8", "77.88.8.1", "8.8.8.8", "1.1.1.1"} {
+	for _, s := range []string{"8.8.8.8", "1.1.1.1"} {
 		add(s)
 	}
 	return out
