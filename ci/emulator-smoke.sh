@@ -38,6 +38,9 @@ has_text() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shel
 adb logcat -c
 note "установка"
 adb install -r -g "$APK" || { note "ОШИБКА установки"; exit 1; }
+# без окна «работа в фоне»: сразу разрешаем как исключение из экономии батареи
+adb shell dumpsys deviceidle whitelist +"$PKG" >/dev/null 2>&1
+adb shell cmd appops set "$PKG" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 sleep 12
 # системные окна (батарея, уведомления, обновление) закрываем, пока появляются
