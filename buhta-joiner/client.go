@@ -66,6 +66,17 @@ func dnsCandidates() []string {
 // pickDNS возвращает первый DNS, который реально отвечает на запрос адреса Saby.
 func pickDNS() string {
 	cands := dnsCandidates()
+	// Сразу после обрыва (смена сети, перезапуск) сети может ещё не быть: пробуем несколько раз.
+	for round := 0; round < 6; round++ {
+		if srv := pickDNSOnce(cands); srv != "" {
+			return srv
+		}
+		time.Sleep(3 * time.Second)
+	}
+	return cands[0]
+}
+
+func pickDNSOnce(cands []string) string {
 	for _, srv := range cands {
 		srv := srv
 		r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -81,7 +92,7 @@ func pickDNS() string {
 		}
 		log.Printf("[dns] %s не отвечает: %v", srv, err)
 	}
-	return cands[0]
+	return ""
 }
 
 func runClient(t *Tunnel) {

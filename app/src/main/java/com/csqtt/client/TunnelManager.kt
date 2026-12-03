@@ -114,6 +114,7 @@ object TunnelManager {
     private const val ROOM_FAILOVER_MS = 120_000L
     private const val BUHTA_STALL_COOLDOWN_MS = 180_000L
     @Volatile private var pendingExtras: List<BuhtaRoom.Target> = emptyList()
+    @Volatile private var lastPhoneDns: String? = null
     @Volatile private var roomIndex = 0
     @Volatile private var roomsCount = 1
     @Volatile private var roomsKeyLast = ""
@@ -1117,7 +1118,9 @@ object TunnelManager {
             }.flatMap { cm.getLinkProperties(it)?.dnsServers.orEmpty() }
                 .mapNotNull { (it as? java.net.Inet4Address)?.hostAddress }
                 .distinct()
-            if (dns.isNotEmpty()) pb.environment()["BUHTA_DNS"] = dns.joinToString(",")
+            // Сеть могла пропасть на миг (перезапуск после обрыва) — тогда берём прошлые DNS.
+            if (dns.isNotEmpty()) lastPhoneDns = dns.joinToString(",")
+            lastPhoneDns?.let { pb.environment()["BUHTA_DNS"] = it }
         }
 
         val ticket = lifecycleState.reserveProcess(epoch, process == null) ?: return
