@@ -1,0 +1,49 @@
+name: Buhta room check (people servers)
+
+# Проверка встроенных комнат людей: заходит в каждую комнату как телефон без ключа,
+# пингует 8.8.8.8 через сервер и считает весь принятый трафик (свой + чужой).
+on:
+  push:
+    branches: [mayak-admin-buhta]
+    paths: [.github/workflows/buhta-room-check.yml, ci/room-check/**]
+# check-trigger: 1
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: buhta-joiner/go.mod
+          cache-dependency-path: buhta-joiner/go.sum
+      - name: Build engine with traffic counter
+        working-directory: buhta-joiner
+        run: |
+          cp ../ci/room-check/chk.go .
+          perl -0pi -e 's/t\.OnPacket = func\(pkt \[\]byte\) \{/t.OnPacket = func(pkt []byte) {\n\t\tchkRx.Add(1)\n\t\tchkBytes.Add(int64(len(pkt)))/' tunnel.go
+          perl -0pi -e 's/(log\.Printf\("\[ping\] ИТОГ: [^\n]*\n)/$1\tlog.Printf("[ping] ПРИНЯТО ВСЕГО: пакетов %d, байт %d", chkRx.Load(), chkBytes.Load())\n/' tunnel.go
+          grep -n "chkRx" tunnel.go
+          go mod tidy
+          CGO_ENABLED=0 go build -trimpath -o ../joiner .
+      - name: Rooms (встроенные комнаты сервера 93.123.84.180, уже есть в приложении)
+        run: |
+          printf '1 main 01a1a7f6-2bd2-7d7f-b921-15125aebf1c1\n2 standby 68608f27-3fac-4962-80c5-0c877a208104\n' > rooms.txt
+      - name: Check each room
+        run: |
+          while read -r n host room; do
+            echo "::group::Сервер $n $host комната $room"
+            timeout 150 ./joiner -room "$room" -tunnel ping -client-ip 10.77.0.250 -ping-count 30 -timeout 60s > "log-$n-$room.txt" 2>&1
+            echo "exit=$?"
+            grep -E "\[status\]|\[ping\]|signalling|ICE|failed|error|Error" "log-$n-$room.txt" | tail -25
+            echo "::endgroup::"
+            res=$(grep -o "ИТОГ.*" "log-$n-$room.txt"); rx=$(grep -o "ПРИНЯТО ВСЕГО.*" "log-$n-$room.txt")
+            echo "СЕРВЕР $n $host: ${res:-нет итога (в комнату не попали / сервера нет)} | ${rx}" >> summary.txt
+          done < rooms.txt
+          echo "=========== ИТОГ ==========="; cat summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: room-logs
+          path: log-*.txt
