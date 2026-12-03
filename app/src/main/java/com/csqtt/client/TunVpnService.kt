@@ -235,7 +235,7 @@ class TunVpnService : VpnService() {
         runCatching { pumpSocket?.close() }
         val sock = java.net.DatagramSocket()
         // Большие буферы: при всплесках (видео) ядро не теряет пакеты между насосом и движком.
-        runCatching { sock.receiveBuffer = 4 * 1024 * 1024; sock.sendBuffer = 4 * 1024 * 1024 }
+        runCatching { sock.setReceiveBufferSize(4 * 1024 * 1024); sock.setSendBufferSize(4 * 1024 * 1024) }
         pumpSocket = sock
         upBytes.set(0); downBytes.set(0)
         for (i in 0 until 8) { upPer.set(i, 0); downPer.set(i, 0) }
