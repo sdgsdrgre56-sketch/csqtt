@@ -14,6 +14,8 @@ data class CsqttLink(
     val note: String = "",
     // Mayak: the server's country set by hand in Mayak Admin ("NL"), "" when found by IP.
     val country: String = "",
+    // Бухта: комнаты Saby этого сервера (UUID), одна или две.
+    val rooms: List<String> = emptyList(),
 )
 
 fun parseCsqttLink(raw: String): CsqttLink? {
@@ -30,6 +32,8 @@ fun parseCsqttLink(raw: String): CsqttLink? {
     if (port !in 1..65535) return null
     return CsqttLink(host, port, password)
 }
+
+private val BUHTA_ROOM_RE = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 fun CsqttLink.peerAddress(): String {
     val formattedHost = if (host.contains(':') && !host.startsWith('[')) "[$host]" else host
@@ -51,7 +55,10 @@ private fun parseCsqttV2(uri: java.net.URI): CsqttLink? {
     val note = parameters["note"]?.let(::decodeQueryComponent)?.trim()?.take(60).orEmpty()
     val country = parameters["cc"]?.let(::decodeQueryComponent)?.trim()?.uppercase()
         ?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } }.orEmpty()
-    return CsqttLink(host, port, password, hashes, expiresAt, note, country)
+    val rooms = parameters["rooms"]?.let(::decodeQueryComponent).orEmpty()
+        .split('+', ',', ' ').map { it.trim().lowercase() }
+        .filter { BUHTA_ROOM_RE.matches(it) }.distinct().take(4)
+    return CsqttLink(host, port, password, hashes, expiresAt, note, country, rooms)
 }
 
 private fun parseRawQuery(rawQuery: String): Map<String, String>? {
@@ -74,7 +81,7 @@ private fun parseRawQuery(rawQuery: String): Map<String, String>? {
         }
     }
 
-    val pattern = Regex("(?:^|[&;]|(?<=[a-zA-Z0-9_]))(v|host|peer|password|hashes|exp|note|cc)=([^&?]*?)(?=(?:v|host|peer|password|hashes|exp|note|cc)=|$)", RegexOption.IGNORE_CASE)
+    val pattern = Regex("(?:^|[&;]|(?<=[a-zA-Z0-9_]))(v|host|peer|password|hashes|exp|note|cc|rooms)=([^&?]*?)(?=(?:v|host|peer|password|hashes|exp|note|cc|rooms)=|$)", RegexOption.IGNORE_CASE)
     val matches = pattern.findAll(sanitized).toList()
     if (matches.isNotEmpty()) {
         val extracted = linkedMapOf<String, String>()

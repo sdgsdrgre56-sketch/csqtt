@@ -76,6 +76,9 @@ android {
         versionCode = mayakBuildNumber?.let { 1000 + it } ?: 221
         versionName = mayakBuildNumber?.let { "1.0.$it" } ?: "1.0-dev"
 
+        // Activation codes (Бухта): shared secret, set by CI from a repository secret.
+        val buhtaActSecret = providers.environmentVariable("BUHTA_ACT_SECRET").orNull ?: "dev-only-not-secret"
+        buildConfigField("String", "BUHTA_ACT_SECRET", "\"$buhtaActSecret\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true

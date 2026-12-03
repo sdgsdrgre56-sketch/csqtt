@@ -1,5 +1,10 @@
 #!/bin/sh
 ACTION="$1"; ROOM="$2"; PUSER="$3"; PPASS="$4"
+# Слабый сервер (1 ядро) тянет только одну комнату: лишние отбрасываем с предупреждением.
+if [ -n "$ROOM" ] && [ "$(nproc 2>/dev/null || echo 1)" -lt 2 ] && printf '%s' "$ROOM" | grep -q ','; then
+  echo "[WARN] На сервере 1 ядро — запускаю только первую комнату, остальные пропущены"
+  ROOM="${ROOM%%,*}"
+fi
 REPO="sdgsdrgre56-sketch/csqtt"
 BIN=/usr/local/bin/buhta-joiner
 need() { command -v "$1" >/dev/null 2>&1; }
@@ -192,6 +197,8 @@ EOF
   systemctl daemon-reload
   systemctl enable buhta >/dev/null 2>&1
   need ufw && ufw status 2>/dev/null | grep -q "Status: active" && ufw allow 8787/tcp >/dev/null 2>&1
+  # коды активации «Маяка людям» (только изнутри туннеля)
+  need ufw && ufw status 2>/dev/null | grep -q "Status: active" && ufw allow in on buhta0 to any port 8789 proto udp >/dev/null 2>&1
   if [ -z "$ROOM" ]; then
     systemctl stop buhta >/dev/null 2>&1
     echo "[OK] Сервер и панель установлены. Нужна ссылка на комнату Saby Meet"

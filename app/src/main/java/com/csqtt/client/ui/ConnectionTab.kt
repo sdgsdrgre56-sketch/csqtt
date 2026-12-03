@@ -135,7 +135,9 @@ internal fun ConnectionTab(
     )
     val vkTokenActive = savedVkAccessToken?.isNotBlank() == true
     // Бухта: «хэш» — это комната Saby или ключ buhta://.
-    val roomReady = com.csqtt.client.BuhtaRoom.parse(vkHashes.trim()) != null
+    // Маяк людям: комнаты выбранного сервера из списка админки.
+    val roomSource = if (MayakConfig.SIMPLE_UI) parsedLink?.rooms.orEmpty().joinToString("\n") else vkHashes
+    val roomReady = com.csqtt.client.BuhtaRoom.parseAll(roomSource).isNotEmpty()
     val hashesReady = roomReady
     val peerPortValid = !manualPortsEnabled || serverPeerPort in 1..65535
     val startBlocker = ConnectionStartPolicy.blocker(
@@ -150,12 +152,14 @@ internal fun ConnectionTab(
     val isValid = startBlocker == null
     // What is wrong with the VK hash in words a person can act on; null when it is fine.
     val hashNotice: String? = when {
+        MayakConfig.SIMPLE_UI && roomReady -> null
+        MayakConfig.SIMPLE_UI -> "У этого сервера нет комнат. Выберите другой сервер или дождитесь обновления списка"
         !hashSettingsLoaded -> null
         roomReady -> null
         vkHashes.isNotBlank() -> "Не похоже на ссылку комнаты Saby или ключ buhta://"
         else -> "Нужна ссылка на комнату Saby или ключ. Добавьте её на вкладке «Туннель»"
     }
-    val roomTargets = com.csqtt.client.BuhtaRoom.parseAll(vkHashes)
+    val roomTargets = com.csqtt.client.BuhtaRoom.parseAll(roomSource)
     val hashStatus = if (roomTargets.isEmpty()) "Нет" else roomTargets.size.toString()
     val encryptionStatus = if (roomTargets.any { it.key.isNotEmpty() }) "Ключ" else "Без ключа"
 

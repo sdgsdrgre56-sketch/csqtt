@@ -794,6 +794,10 @@ class SettingsStore(context: Context) {
         return result
     }
 
+    /** Бухта (админка): комнаты Saby сервера [profile] — то, что вписано на вкладке «Туннель». */
+    internal suspend fun roomsOf(profile: Int): String =
+        dataStore.data.map { prefs -> prefs[getProfileKey(VK_HASHES, profile)] ?: "" }.first()
+
     /** Mayak Admin: the note people see while connected to server [profile]; "" when none. */
     internal suspend fun serverNote(profile: Int): String =
         dataStore.data.map { prefs -> prefs[getProfileKey(SERVER_NOTE, profile)] ?: "" }.first()

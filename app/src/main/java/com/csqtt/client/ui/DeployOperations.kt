@@ -671,7 +671,13 @@ internal suspend fun performSetRoom(
         if (!isSuccessfulDeployResult(r.exitStatus, r.output)) return@withContext finishDeploy(r, "")
         // Остаёмся на ссылках комнат Saby (из кабинета): ключ buhta:// не подставляем.
         onProgress(0.8f, "Сохраняю ссылку комнаты...")
-        val save = room.trim()
+        val oneCore = r.output.contains("только первую комнату")
+        val save = if (oneCore) {
+            room.split(Regex("[,\\n]+")).map { it.trim() }.first { it.isNotEmpty() }
+        } else {
+            room.trim()
+        }
+        if (oneCore) TunnelManager.addDeployWarningLog("На сервере 1 ядро — оставлена одна комната")
         settingsStore.saveParticipantTunnelSettings(save, targets.size)
         if (targets.size > 1) TunnelManager.addDeploySuccessLog("Сервер запущен в ${targets.size} комнатах")
         TunnelManager.addDeploySuccessLog("Ссылка на комнату сохранена в приложении")

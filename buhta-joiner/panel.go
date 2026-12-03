@@ -91,6 +91,12 @@ func startPanel(addr string, st *Store, sec *SecServer, dir string) {
 	mux.HandleFunc("GET /api/clients/{id}/link", p.auth(p.link))
 	mux.HandleFunc("GET /api/logs", p.auth(func(w http.ResponseWriter, r *http.Request) { jsonOut(w, logRing.tail(200)) }))
 	mux.HandleFunc("POST /api/password", p.auth(p.password))
+	// «Маяк людям»: привязка кода активации к телефону (только изнутри туннеля, без логина).
+	act := loadActivations(dir)
+	go act.listenUDP("10.77.0.1:8789")
+	mux.HandleFunc("DELETE /api/activations/{serial}", p.auth(func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, map[string]any{"ok": act.reset(r.PathValue("serial"))})
+	}))
 
 	cert, err := loadOrMakeCert(dir)
 	if err != nil {

@@ -28,7 +28,7 @@ import java.net.URL
 private const val LOG_TAG = "Mayak"
 private const val APK_MIME = "application/vnd.android.package-archive"
 // Бухта-админка обновляется по своему каналу mayak-admin-buhta-N (build-N людей и старого Маяка не трогаем).
-private val MAYAK_TAG = Regex("mayak-admin-buhta-(\\d+)")
+private val MAYAK_TAG = Regex(if (MayakConfig.ADMIN) "mayak-admin-buhta-(\\d+)" else "mayak-people-buhta-(\\d+)")
 private val MAYAK_CLIENT_APK = Regex("Mayak-\\d+-[A-Za-z0-9_]+\\.apk")
 private val MAYAK_ADMIN_APK = Regex("MayakAdmin-\\d+-[A-Za-z0-9_]+\\.apk")
 
@@ -233,7 +233,7 @@ private fun downloadYandexParts(
  * Returns null when Yandex cannot be reached or has nothing.
  */
 private fun fetchYandexRelease(): AppReleaseInfo? {
-    val text = MayakYandex.fetchText(if (MayakConfig.ADMIN) "admin.json" else "client.json") ?: return null
+    val text = MayakYandex.fetchText(if (MayakConfig.ADMIN) "admin.json" else "people-buhta.json") ?: return null
     if (!text.trimStart().startsWith("{")) {
         Log.w(LOG_TAG, "[WARN] Update: Yandex answered not JSON: ${text.take(80)}")
     }

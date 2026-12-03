@@ -243,6 +243,9 @@ class TunVpnService : VpnService() {
         val mainTarget = java.net.InetSocketAddress(local, BuhtaLinks.BASE_PORT)
         val input = java.io.FileInputStream(pfd.fileDescriptor)
         val output = java.io.FileOutputStream(pfd.fileDescriptor)
+        BuhtaActPacket.injector = { pkt ->
+            Thread { runCatching { sock.send(java.net.DatagramPacket(pkt, pkt.size, mainTarget)) } }.start()
+        }
         // keepalive: будим все готовые линки, чтобы они знали обратный адрес насоса
         Thread {
             try {
@@ -280,6 +283,7 @@ class TunVpnService : VpnService() {
                 while (!sock.isClosed) {
                     val p = java.net.DatagramPacket(buf, buf.size)
                     sock.receive(p)
+                    if (BuhtaActPacket.consume(buf, p.length)) continue
                     output.write(buf, 0, p.length)
                     downBytes.addAndGet(p.length.toLong())
                     val kk = p.port - BuhtaLinks.BASE_PORT
@@ -333,6 +337,7 @@ class TunVpnService : VpnService() {
     private fun stopVpn() {
         runCatching { pumpSocket?.close() }
         pumpSocket = null
+        BuhtaActPacket.injector = null
         sendJob?.cancel()
         sendJob = null
         synchronized(interfaceLock) {

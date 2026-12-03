@@ -311,6 +311,17 @@ jobs:
             echo "Signing with the public TEST key (ci/test-signing.p12)."
           fi
 
+      # Activation codes: admin and people builds share one secret, derived from a repository
+      # secret at build time, so it never sits in the public source.
+      - name: Activation secret
+        env:
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_PASSWORD" ]; then echo "No secret: activation codes will use the dev key"; exit 0; fi
+          s=$(printf 'buhta-activation:v1:%s' "$SIGNING_KEYSTORE_PASSWORD" | sha256sum | cut -c1-64)
+          echo "::add-mask::$s"
+          echo "BUHTA_ACT_SECRET=$s" >> "$GITHUB_ENV"
+
       - name: Build release APK (admin edition only)
         run: bash gradlew assembleAdminRelease --no-daemon --console=plain --stacktrace
 

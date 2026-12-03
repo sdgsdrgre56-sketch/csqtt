@@ -205,6 +205,12 @@ internal object MayakSync {
                 }
                 loadRequiredBuild(appContext)
 
+                // Бухта: один общий список серверов (до 15) от админки вместо файлов по паролям.
+                BuhtaPeople.seedDefaults(store)
+                (fetchText("$RAW_BASE/${BuhtaPeople.LIST_PATH}") ?: MayakYandex.fetchText(BuhtaPeople.LIST_YANDEX))
+                    ?.let { text -> runCatching { BuhtaPeople.applyList(appContext, store, text) } }
+                if (MayakConfig.SIMPLE_UI) return@withContext
+
                 if (!store.csqttLinkMode.first()) return@withContext
                 val links = store.csqttLinks.first()
                 // Builds up to 81 kept at most 10 links and marked the admin's (longer) list as applied,

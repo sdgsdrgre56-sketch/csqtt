@@ -178,6 +178,9 @@ internal fun AboutTab(settingsStore: SettingsStore? = null) {
             // New version: what is new and "Обновить" (Wi-Fi only).
             MayakUpdateCard(onUpdate = { installing = it })
 
+            if (MayakConfig.ADMIN && settingsStore != null) {
+                BuhtaAdminPeopleCard(settingsStore)
+            }
             if (MayakConfig.ADMIN) {
                 AppSectionCard(
                     contentPadding = PaddingValues(20.dp),

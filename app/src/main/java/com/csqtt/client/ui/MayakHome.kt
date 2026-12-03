@@ -827,14 +827,8 @@ internal fun MayakHome(
                 }
             }
         }
-        Box(modifier = Modifier.padding(bottom = 12.dp)) {
-            MayakSpeedSelector(
-                workers = workers,
-                maxWorkers = maxWorkers,
-                enabled = !active,
-                onWorkersChange = onWorkersChange,
-            )
-        }
+        // Бухта: «скорость» (потоки ВК) больше не нужна; вместо неё — код активации.
+        BuhtaActivationCard(modifier = Modifier.padding(bottom = 12.dp))
     }
 }
 

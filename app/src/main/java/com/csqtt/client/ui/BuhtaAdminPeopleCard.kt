@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Маяк Админ: коды активации и список серверов для «Маяка людям».
+
+package com.csqtt.client.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.csqtt.client.BuhtaActivation
+import com.csqtt.client.MayakSyncAdmin
+import com.csqtt.client.SettingsStore
+
+import kotlinx.coroutines.launch
+
+private fun copy(context: Context, label: String, text: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+@Composable
+internal fun BuhtaAdminPeopleCard(settingsStore: SettingsStore) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var days by remember { mutableStateOf("30") }
+    var code by remember { mutableStateOf("") }
+    var sendReport by remember { mutableStateOf<String?>(null) }
+    var sending by remember { mutableStateOf(false) }
+
+    AppSectionCard(
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Люди: коды и серверы", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Код на нужное число дней: человек вводит его на главном экране. Один код — один телефон " +
+                "(сервер запомнит первый телефон).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = days,
+                onValueChange = { v -> days = v.filter(Char::isDigit).take(4) },
+                label = { Text("Дней") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(110.dp),
+            )
+            Button(
+                enabled = (days.toIntOrNull() ?: 0) in 1..3650,
+                onClick = {
+                    code = BuhtaActivation.generate(days.toInt())
+                    copy(context, "Код активации", code)
+                },
+            ) { Text("Создать код", fontWeight = FontWeight.Bold) }
+        }
+        if (code.isNotEmpty()) {
+            SelectionContainer {
+                Text(code, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+            }
+            Text("Скопирован. Срок: ${days} дн. с момента ввода", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(
+                onClick = {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "Код для Маяка: $code")
+                    }
+                    context.startActivity(Intent.createChooser(send, "Отправить код").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Отправить код") }
+        }
+        Text(
+            "Серверы людям: первые 15 серверов, у которых заданы адрес и комната Saby (вкладка «Туннель»).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(
+            enabled = !sending,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                sending = true
+                scope.launch {
+                    sendReport = try {
+                        val (links, report) = MayakSyncAdmin.publishBuhtaServers(context, settingsStore)
+                        copy(context, "Серверы Маяка", links)
+                        report
+                    } catch (e: Exception) {
+                        "Не отправлено: ${e.message}"
+                    }
+                    sending = false
+                }
+            },
+        ) { Text(if (sending) "Отправляю…" else "Отправить серверы людям", fontWeight = FontWeight.Bold) }
+        sendReport?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    }
+}

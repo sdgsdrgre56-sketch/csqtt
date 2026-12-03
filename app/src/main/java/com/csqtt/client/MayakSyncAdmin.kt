@@ -99,6 +99,58 @@ internal object MayakSyncAdmin {
     }
 
     /**
+     * Бухта: один общий список серверов для «Маяка людям» (первые 15 серверов админки, у которых
+     * есть адрес и комната). Шифруется общим секретом сборки. Возвращает текст для людей и отчёт.
+     */
+    suspend fun publishBuhtaServers(context: Context, store: SettingsStore): Pair<String, String> = withContext(Dispatchers.IO) {
+        val links = (0 until MayakConfig.ADMIN_SERVERS).mapNotNull { index ->
+            val host = store.adminPanelProfiles(MayakConfig.ADMIN_SERVERS).getOrNull(index)?.host.orEmpty()
+            val rooms = BuhtaRoom.parseAll(store.roomsOf(index)).map { it.room }.distinct()
+            if (host.isBlank() || rooms.isEmpty()) return@mapNotNull null
+            PanelApi.buildLink(
+                host = host,
+                peerPort = 1,
+                password = "buhta",
+                note = store.serverNote(index),
+                country = ServerFlags.manual(context, host).orEmpty(),
+                rooms = rooms,
+            )
+        }.take(BuhtaPeople.MAX_SERVERS)
+        if (links.isEmpty()) throw SyncException("Нет серверов с адресом и комнатой Saby")
+        val body = MayakSync.encrypt(
+            MayakSync.encodeList(MayakSync.PersonList(System.currentTimeMillis() / 1000L, links)),
+            BuhtaPeople.listPassword(),
+        )
+        val token = token(context)
+        val yandex = yandex(context)
+        val done = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        if (token != null) {
+            try {
+                putFile(token, BuhtaPeople.LIST_PATH, body, "Серверы Бухты для людей")
+                done += "GitHub"
+            } catch (failure: SyncException) {
+                failed += "GitHub: ${failure.message}"
+            }
+        }
+        if (yandex != null) {
+            try {
+                MayakYandex.putText(yandex, BuhtaPeople.LIST_YANDEX, body)
+                done += "Яндекс Диск"
+            } catch (failure: MayakYandex.WriteException) {
+                failed += "Яндекс Диск: ${failure.message}"
+            }
+        }
+        val report = buildString {
+            append("Серверов: ${links.size}. ")
+            if (done.isNotEmpty()) append("Отправлено (${done.joinToString(", ")}). ")
+            else append("Токенов нет — отправьте людям ссылку вручную (скопирована). ")
+            if (failed.isNotEmpty()) append("Не получилось: ${failed.joinToString("; ")}")
+        }
+        links.joinToString("\n") to report
+    }
+
+    /**
      * Makes every people's Mayak older than [build] show a "Нужно обновить Маяк" window without
      * «Позже» until the newer build is installed; 0 turns it off. Written like the announcement.
      */

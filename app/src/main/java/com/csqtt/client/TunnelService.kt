@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.net.HttpURLConnection
@@ -512,7 +513,38 @@ class TunnelService : Service() {
         }
     }
 
+    @Volatile private var activationJob: Job? = null
+
     private fun startTunnel(params: TunnelParams) {
+        // Маяк людям: без кода работает только 5 бесплатных минут (не чаще раза в 6 часов).
+        if (!MayakConfig.ADMIN && !BuhtaActivation.allowStart(applicationContext)) {
+            TunnelManager.updateLog(
+                "buhta_activation",
+                "[КОД] Нужен код активации. Введите его на главном экране",
+                99,
+                true,
+            )
+            stopTunnel()
+            return
+        }
+        if (!MayakConfig.ADMIN) {
+            activationJob?.cancel()
+            activationJob = serviceScope.launch {
+                while (isActive) {
+                    delay(15_000)
+                    if (!BuhtaActivation.mayRun(applicationContext)) {
+                        TunnelManager.updateLog(
+                            "buhta_activation",
+                            "[КОД] Бесплатные 5 минут закончились или срок кода истёк. Введите код активации",
+                            99,
+                            true,
+                        )
+                        withContext(Dispatchers.Main) { stopTunnel() }
+                        break
+                    }
+                }
+            }
+        }
         autoPauseRequested = true
         if (autoPauseOnWifiEnabled && hasPhysicalWifiNetwork()) {
             serviceScope.launch { reconcileWifiAutoPause() }
@@ -831,6 +863,8 @@ class TunnelService : Service() {
         TunnelManager.leaveWifiAutoPause()
         TunnelManager.starting.value = false
         updateJob?.cancel()
+        activationJob?.cancel()
+        activationJob = null
         // Сохраняем: пользователь явно остановил CSQTT — авторестарт при холодном старте запрещён
         serviceScope.launch {
             runCatching { SettingsStore(applicationContext).saveTunnelWasRunning(false) }

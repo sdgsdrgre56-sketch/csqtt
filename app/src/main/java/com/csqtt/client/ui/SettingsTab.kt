@@ -77,7 +77,21 @@ internal fun SettingsTab(
     validationRequest: Int = 0,
     onVkAuthRequested: () -> Unit = {},
 ) {
-    BuhtaSettingsTab(settingsStore)
+    if (!MayakConfig.SIMPLE_UI) {
+        BuhtaSettingsTab(settingsStore)
+        return
+    }
+    // Маяк людям: как раньше — сетка серверов из ссылки (без ВК).
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    SettingsTabContent(
+        context,
+        scope,
+        settingsStore,
+        tunnelAuthSettings,
+        validationRequest,
+        onVkAuthRequested,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -680,7 +694,9 @@ internal fun SettingsTabContent(
                         )
                     }
 
-                    if (linkHashes.isNotEmpty()) {
+                    if (MayakConfig.SIMPLE_UI) {
+                        // Бухта: хэшей ВК нет, сервер подключается через комнаты из списка.
+                    } else if (linkHashes.isNotEmpty()) {
                         Text(
                             text = "VK хеши из ссылки: ${linkHashes.size}",
                             style = MaterialTheme.typography.bodyMedium,
@@ -832,6 +848,7 @@ internal fun SettingsTabContent(
                     )
                 }
 
+                if (!MayakConfig.SIMPLE_UI) {
                 // Mayak: "Режим кредов" is shown to people too, so they can switch to "Авто ВК"
                 // (or back) themselves when "Авто" stops working.
                 Spacer(Modifier.height(4.dp))
@@ -1062,6 +1079,7 @@ internal fun SettingsTabContent(
                             }
                         }
                     }
+                }
                 }
 
             }

@@ -1165,6 +1165,21 @@ object TunnelManager {
             activeScope.launch(Dispatchers.Main) {
                 if (isCurrent(identity)) ensureVpnStarted(cfg, identity)
             }
+            // Маяк людям: подтверждаем код активации у сервера (один код — один телефон).
+            if (MayakConfig.SIMPLE_UI && ctx != null) {
+                activeScope.launch(Dispatchers.IO) {
+                    kotlinx.coroutines.delay(4_000) // TUN поднимается
+                    if (!isCurrent(identity)) return@launch
+                    if (!BuhtaPeople.confirmOnServer(ctx, ip)) {
+                        updateLog(
+                            "buhta_activation",
+                            "[КОД] Этот код уже используется на другом телефоне. Попросите свой код",
+                            99,
+                            true,
+                        )
+                    }
+                }
+            }
             return true
         }
         if (line.contains("waiting up to") && line.contains("session-initiate")) {
