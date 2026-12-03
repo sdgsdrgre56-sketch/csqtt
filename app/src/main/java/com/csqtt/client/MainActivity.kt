@@ -407,6 +407,7 @@ fun MainScreen(
         // Mayak: new server list and announcement from the admin (client edition only).
         MayakSync.loadAnnouncement(context)
         runCatching { BuhtaPeople.seedDefaults(settingsStore) }
+        runCatching { settingsStore.dropOldVkHashes(MayakConfig.ADMIN_SERVERS) }
         runCatching { MayakSync.syncClient(context, settingsStore) }
         MayakNotices.remindAccessEnding(context, settingsStore)
 

@@ -794,6 +794,22 @@ class SettingsStore(context: Context) {
         return result
     }
 
+    /**
+     * Бухта: один раз после обновления со старого Маяка убирает из поля комнат хэши ВК, которые там
+     * остались от прежних настроек. Настоящие комнаты Saby (и ключи buhta://) не трогает.
+     */
+    internal suspend fun dropOldVkHashes(profiles: Int) {
+        dataStore.edit { prefs ->
+            for (profile in 0 until profiles) {
+                val key = getProfileKey(VK_HASHES, profile)
+                val value = prefs[key] ?: continue
+                val rooms = value.split(Regex("[,\\s]+")).filter { BuhtaRoom.parse(it) != null }
+                val cleaned = rooms.joinToString("\n")
+                if (cleaned != value) prefs[key] = cleaned
+            }
+        }
+    }
+
     /** Бухта (админка): комнаты Saby сервера [profile] — то, что вписано на вкладке «Туннель». */
     internal suspend fun roomsOf(profile: Int): String =
         dataStore.data.map { prefs -> prefs[getProfileKey(VK_HASHES, profile)] ?: "" }.first()
