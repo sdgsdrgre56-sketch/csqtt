@@ -1,0 +1,41 @@
+name: Buhta server release (buhta-build-N)
+
+# Сервер Бухты для «Деплоя» в Маяк Админ: деплой скачивает последний релиз buhta-build-N
+# (файл buhta-joiner-linux-amd64). Только вручную — новые серверы получают его при «Деплое».
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: buhta-joiner/go.mod
+          cache-dependency-path: buhta-joiner/go.sum
+      - name: Build linux/amd64 server
+        working-directory: buhta-joiner
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          go mod tidy
+          go build -trimpath -ldflags "-s -w -checklinkname=0" -o ../buhta-joiner-linux-amd64 .
+          test -s ../buhta-joiner-linux-amd64
+      - name: Publish buhta-build-N
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[]|select(.tag_name|startswith("buhta-build-"))|.tag_name|ltrimstr("buhta-build-")|tonumber]|max // 0')
+          n=$((last + 1))
+          gh release create "buhta-build-$n" buhta-joiner-linux-amd64 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Сервер Бухты $n" \
+            --notes "Люди без ключа работают и при клиентах в панели; коды активации (1 код = 1 телефон); запасной адрес Saby."
+          echo "published buhta-build-$n"

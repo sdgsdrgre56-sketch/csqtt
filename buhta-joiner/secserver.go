@@ -163,6 +163,12 @@ func (s *SecServer) onDatagram(dg []byte) {
 		s.onHello(dg)
 	case msgData:
 		s.onData(dg)
+	default:
+		// Люди без ключа («Маяк людям» по ссылке комнаты) работают и когда в панели есть
+		// клиенты с ключами: голый IPv4-пакет идёт в TUN как в открытом режиме.
+		if len(dg) >= 20 && dg[0]>>4 == 4 {
+			s.tunWrite(dg)
+		}
 	}
 }
 
@@ -267,6 +273,8 @@ func (s *SecServer) fromTun(pkt []byte) {
 	lc := s.byIP[dst]
 	s.mu.RUnlock()
 	if lc == nil {
+		// адрес не принадлежит клиенту с ключом — это телефон без ключа: отдаём как есть
+		s.t.SendPacket(pkt)
 		return
 	}
 	sess := lc.sess.Load()
