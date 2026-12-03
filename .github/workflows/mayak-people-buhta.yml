@@ -35,6 +35,17 @@ jobs:
       - name: Resolve Go dependencies
         working-directory: buhta-joiner
         run: go mod tidy
+      - name: Russian Trusted Root CA (for Saby on phones without it)
+        working-directory: buhta-joiner
+        continue-on-error: true
+        run: |
+          for f in russian_trusted_root_ca_pem.crt russian_trusted_sub_ca_pem.crt; do
+            if curl -fsSL --max-time 30 "https://gu-st.ru/content/lending/$f" -o "/tmp/$f" \
+               && openssl x509 -in "/tmp/$f" -noout -subject; then
+              echo >> roots.pem; cat "/tmp/$f" >> roots.pem
+            fi
+          done
+          grep -c "BEGIN CERTIFICATE" roots.pem
       - name: Build libbuhta.so
         working-directory: buhta-joiner
         env:

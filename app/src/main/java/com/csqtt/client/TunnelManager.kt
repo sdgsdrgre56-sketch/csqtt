@@ -1103,6 +1103,8 @@ object TunnelManager {
         pb.environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
         pb.environment()[CsqttConstants.Tunnel.PROCESS_ENV_EVENTS] = "1"
         pb.environment()["RAYON_NUM_THREADS"] = "2"
+        // Папка для файла корневых сертификатов движка (см. buhta-joiner/roots.go).
+        pb.environment()["BUHTA_CACHE"] = context.cacheDir.absolutePath
         // DNS самой сети телефона (не VPN): в белых списках оператора Google DNS бывает закрыт.
         runCatching {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
