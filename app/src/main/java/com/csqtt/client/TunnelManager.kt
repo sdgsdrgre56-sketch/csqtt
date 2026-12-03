@@ -1189,7 +1189,12 @@ object TunnelManager {
             return true
         }
         if (line.contains("[status] connected")) {
-            val ip = Regex("ip=(\\d+\\.\\d+\\.\\d+\\.\\d+)").find(line)?.groupValues?.get(1) ?: "10.77.0.2"
+            // Без ключа сервер не выдаёт адрес: у каждого телефона свой (иначе люди мешают друг другу).
+            val ip = Regex("ip=(\\d+\\.\\d+\\.\\d+\\.\\d+)").find(line)?.groupValues?.get(1)
+                ?: activeContext()?.let { c ->
+                    if (MayakConfig.SIMPLE_UI) BuhtaActivation.tunnelIp(c) else BuhtaActivation.ADMIN_IP
+                }
+                ?: "10.77.0.2"
             identity.startupProgress.streamReady()
             activeWorkers.value = 1
             BuhtaLinks.markReady(BuhtaLinks.BASE_PORT)

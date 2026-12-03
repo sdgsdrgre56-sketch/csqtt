@@ -24,6 +24,14 @@ class BuhtaPeopleTest {
     }
 
     @Test
+    fun slotTravelsInCode() {
+        for (slot in listOf(2, 37, 249)) {
+            val p = BuhtaActivation.parse(BuhtaActivation.generate(30, slot = slot))!!
+            assertEquals(slot, p.serial and 0xFF)
+        }
+    }
+
+    @Test
     fun tamperedCodeRejected() {
         val code = BuhtaActivation.generate(30)
         val raw = code.replace("-", "")

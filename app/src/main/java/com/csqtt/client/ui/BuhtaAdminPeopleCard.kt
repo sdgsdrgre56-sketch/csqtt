@@ -74,7 +74,7 @@ internal fun BuhtaAdminPeopleCard(settingsStore: SettingsStore) {
             Button(
                 enabled = (days.toIntOrNull() ?: 0) in 1..3650,
                 onClick = {
-                    code = BuhtaActivation.generate(days.toInt())
+                    code = BuhtaActivation.generate(days.toInt(), slot = BuhtaActivation.nextSlot(context))
                     copy(context, "Код активации", code)
                 },
             ) { Text("Создать код", fontWeight = FontWeight.Bold) }

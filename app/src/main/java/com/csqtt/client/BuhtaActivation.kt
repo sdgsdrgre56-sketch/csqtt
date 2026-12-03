@@ -24,6 +24,26 @@ internal object BuhtaActivation {
     private const val K_MAX_SEEN = "max_seen"
     private const val K_PENDING = "pending_serial"
     private const val K_PREV_UNTIL = "prev_until"
+    private const val K_SLOT = "slot"
+    private const val K_ADMIN_SLOT = "admin_next_slot"
+    const val SLOT_MIN = 2
+    const val SLOT_MAX = 249
+    const val ADMIN_IP = "10.77.0.254"
+
+    /** Админка: следующий номер человека для нового кода (2..249 по кругу). */
+    fun nextSlot(context: Context): Int {
+        val p = prefs(context)
+        val cur = p.getInt(K_ADMIN_SLOT, SLOT_MIN).let { if (it in SLOT_MIN..SLOT_MAX) it else SLOT_MIN }
+        p.edit().putInt(K_ADMIN_SLOT, if (cur >= SLOT_MAX) SLOT_MIN else cur + 1).apply()
+        return cur
+    }
+
+    /** Адрес телефона в туннеле: из кода (номер человека), иначе — по метке телефона. */
+    fun tunnelIp(context: Context): String {
+        val slot = prefs(context).getInt(K_SLOT, 0).takeIf { it in SLOT_MIN..SLOT_MAX }
+            ?: (SLOT_MIN + (BuhtaPeople.deviceId(context).take(8).toLong(16) % (SLOT_MAX - SLOT_MIN + 1)).toInt())
+        return "10.77.0.$slot"
+    }
 
     const val GRACE_MS = 5L * 60 * 1000
     const val GRACE_EVERY_MS = 6L * 60 * 60 * 1000
@@ -101,10 +121,14 @@ internal object BuhtaActivation {
 
     // ---- админка: создать код ----------------------------------------------------------------
 
-    fun generate(days: Int, nowMs: Long = System.currentTimeMillis()): String {
+    /**
+     * [slot] — номер человека 2..249: из него телефон берёт свой адрес в туннеле 10.77.0.slot,
+     * чтобы люди не мешали друг другу (без ключей сервер различает их только по адресу).
+     */
+    fun generate(days: Int, nowMs: Long = System.currentTimeMillis(), slot: Int = 0): String {
         require(days in 1..3650) { "Срок от 1 до 3650 дней" }
         val day = ((nowMs - EPOCH_MS) / DAY_MS).toInt().coerceIn(0, 0xFFFF)
-        val serial = SecureRandom().nextInt(1 shl 24)
+        val serial = (SecureRandom().nextInt(1 shl 16) shl 8) or (slot and 0xFF)
         val p = ByteArray(8)
         p[0] = 1
         p[1] = (day shr 8).toByte(); p[2] = day.toByte()
@@ -177,6 +201,10 @@ internal object BuhtaActivation {
             .putLong(K_PREV_UNTIL, p.getLong(K_UNTIL, 0L))
             .putLong(K_UNTIL, until)
             .putInt(K_PENDING, parsed.serial)
+            .apply {
+                val slot = parsed.serial and 0xFF
+                if (slot in SLOT_MIN..SLOT_MAX) putInt(K_SLOT, slot)
+            }
             .putStringSet(K_USED, used + parsed.serial.toString())
             .apply()
         refresh(context)
