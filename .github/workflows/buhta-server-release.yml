@@ -4,6 +4,11 @@ name: Buhta server release (buhta-build-N)
 # (файл buhta-joiner-linux-amd64). Только вручную — новые серверы получают его при «Деплое».
 on:
   workflow_dispatch:
+  # Ветка не основная, поэтому ручной запуск недоступен: выпуск — правкой строки ниже.
+  push:
+    branches: [mayak-admin-buhta]
+    paths: [.github/workflows/buhta-server-release.yml]
+# release-trigger: 1
 
 permissions:
   contents: write
