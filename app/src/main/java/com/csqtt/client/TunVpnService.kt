@@ -122,6 +122,12 @@ class TunVpnService : VpnService() {
                 .setMtu(1200)
                 .addAddress(clientIp, 32)
                 .addRoute("0.0.0.0", 0)
+            // IPv6 туннель не возит. Забираем его в VPN и выбрасываем: иначе приложения
+            // (YouTube и др.) пытаются IPv6 мимо туннеля, а в белых списках он закрыт — и висят.
+            runCatching {
+                builder.addAddress("fd77::2", 128)
+                builder.addRoute("::", 0)
+            }
 
             val noDns = dns.isBlank() || dns.trim().equals("none", ignoreCase = true)
             var validDnsServers = 0
@@ -264,6 +270,7 @@ class TunVpnService : VpnService() {
                 while (!sock.isClosed) {
                     val n = input.read(buf)
                     if (n <= 0) continue
+                    if ((buf[0].toInt() and 0xF0) == 0x60) continue // IPv6 — некуда, сразу мимо
                     val k = BuhtaLinks.pickLink(buf, n)
                     val dst = if (k == 0) mainTarget else java.net.InetSocketAddress(local, BuhtaLinks.BASE_PORT + k)
                     try {
