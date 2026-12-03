@@ -669,25 +669,12 @@ internal suspend fun performSetRoom(
             if (targets.size > 1) "Запуск сервера в ${targets.size} комнатах" else "Запуск сервера в комнате",
         )
         if (!isSuccessfulDeployResult(r.exitStatus, r.output)) return@withContext finishDeploy(r, "")
-        val target = targets.first()
-        onProgress(0.8f, "Ключ подключения...")
-        var key: String? = Regex("BUHTA_KEY\\|(buhta://[A-Za-z0-9_=-]+)").find(r.output)?.groupValues?.get(1)
-        if (key == null) {
-            key = BuhtaPanel.autoKey(host, webPort, webLogin, webPass, "phone") { line ->
-                TunnelManager.addDeployInfoLog(line)
-            }
-        }
-        // Первая строка — ключ (в нём комната 1), дальше — остальные комнаты:
-        // приложение подставит этот же ключ и для них (сервер один, ключи общие).
-        val first = key ?: target.room
-        val save = (listOf(first) + targets.drop(1).map { it.room }).joinToString("\n")
+        // Остаёмся на ссылках комнат Saby (из кабинета): ключ buhta:// не подставляем.
+        onProgress(0.8f, "Сохраняю ссылку комнаты...")
+        val save = room.trim()
         settingsStore.saveParticipantTunnelSettings(save, targets.size)
         if (targets.size > 1) TunnelManager.addDeploySuccessLog("Сервер запущен в ${targets.size} комнатах")
-        if (key != null) {
-            TunnelManager.addDeploySuccessLog("Ключ создан и сохранён в приложении")
-        } else {
-            TunnelManager.addDeployWarningLog("Ключ не создан — сохранена ссылка на комнату (режим без ключа)")
-        }
+        TunnelManager.addDeploySuccessLog("Ссылка на комнату сохранена в приложении")
         onProgress(1.0f, "Готово!")
         DeployManager.stopDeploy("success")
         true
