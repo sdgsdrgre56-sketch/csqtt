@@ -624,7 +624,7 @@ internal fun SettingsTabContent(
                     } else if (MayakConfig.SIMPLE_UI && parsedCsqttLink?.rooms?.isNotEmpty() == true) {
                         // Бухта: ссылку как текст людям не показываем — только сервер и число комнат.
                         Text(
-                            text = "Сервер ${parsedCsqttLink.host} · комнат: ${parsedCsqttLink.rooms.size}" +
+                            text = "Комнаты Saby:\n" + parsedCsqttLink.rooms.joinToString("\n") { "https://meet.saby.ru/meet/$it" } +
                                 if (parsedCsqttLink.note.isNotBlank()) "\n${parsedCsqttLink.note}" else "",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
@@ -654,7 +654,7 @@ internal fun SettingsTabContent(
                     )
                     }
 
-                    if (MayakConfig.SIMPLE_UI) {
+                    if (MayakConfig.SIMPLE_UI && false) {
                         OutlinedButton(
                             onClick = {
                                 val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
