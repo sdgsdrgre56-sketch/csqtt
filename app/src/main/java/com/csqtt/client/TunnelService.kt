@@ -59,7 +59,9 @@ private const val WAKE_LOCK_RENEWAL_WINDOW_MS = 60 * 1_000L
 private const val VK_PROBE_CONNECT_TIMEOUT_MS = 3_000
 private const val VK_PROBE_READ_TIMEOUT_MS = 3_000
 private val VK_PROBE_URLS = listOf(
+    // Бухта: сеть рабочая, если открывается Saby — там комната.
     "https://meet.saby.ru/",
+    "https://vcall.saby.ru/",
 )
 
 private data class ResolvedVkHashes(
@@ -629,13 +631,7 @@ class TunnelService : Service() {
         updatePhysicalNetwork(network, false)
     }
 
-    // Бухта: сеть не проверяем по сайтам (в белых списках мобильных их может не быть) —
-    // любая физическая сеть считается рабочей, туннель сам пробует подключиться.
-    @Suppress("UNUSED")
-    private fun probeVkThrough(network: Network): Boolean = true
-
-    @Suppress("unused")
-    private fun probeByHttp(network: Network): Boolean = VK_PROBE_URLS.any { address ->
+    private fun probeVkThrough(network: Network): Boolean = VK_PROBE_URLS.any { address ->
         val connection = runCatching {
             network.openConnection(URL(address)) as HttpURLConnection
         }.getOrNull() ?: return@any false
