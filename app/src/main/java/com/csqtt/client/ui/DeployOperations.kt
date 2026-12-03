@@ -679,6 +679,7 @@ internal suspend fun performSetRoom(
         }
         if (oneCore) TunnelManager.addDeployWarningLog("На сервере 1 ядро — оставлена одна комната")
         settingsStore.saveParticipantTunnelSettings(save, targets.size)
+        com.csqtt.client.MayakSyncAdmin.autoPublishBuhtaServers(context, settingsStore)
         if (targets.size > 1) TunnelManager.addDeploySuccessLog("Сервер запущен в ${targets.size} комнатах")
         TunnelManager.addDeploySuccessLog("Ссылка на комнату сохранена в приложении")
         onProgress(1.0f, "Готово!")

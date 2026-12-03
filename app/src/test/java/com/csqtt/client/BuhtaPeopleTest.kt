@@ -68,13 +68,11 @@ class BuhtaPeopleTest {
     }
 
     @Test
-    fun defaultServerHasBothRooms() {
-        val p = parseCsqttLink(BuhtaPeople.DEFAULT_LINKS.single())!!
-        assertEquals("93.123.84.180", p.host)
-        assertEquals(
-            listOf("01a1a7f6-2bd2-7d7f-b921-15125aebf1c1", "68608f27-3fac-4962-80c5-0c877a208104"),
-            p.rooms,
-        )
+    fun defaultServersHaveOwnRooms() {
+        val p = BuhtaPeople.DEFAULT_LINKS.map { parseCsqttLink(it)!! }
+        assertEquals(listOf("194.87.30.212", "45.80.231.185"), p.map { it.host })
+        assertEquals(listOf("01a1a7f6-2bd2-7d7f-b921-15125aebf1c1"), p[0].rooms)
+        assertEquals(listOf("68608f27-3fac-4962-80c5-0c877a208104"), p[1].rooms)
     }
 
     private fun ipChecksumOk(p: ByteArray): Boolean {

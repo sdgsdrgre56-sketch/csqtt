@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,6 +108,7 @@ internal fun BuhtaAdminPeopleCard(settingsStore: SettingsStore) {
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 sending = true
+                com.csqtt.client.MayakSyncAdmin.lastAutoReport.value = null
                 scope.launch {
                     sendReport = try {
                         val (links, report) = MayakSyncAdmin.publishBuhtaServers(context, settingsStore)
@@ -119,7 +121,8 @@ internal fun BuhtaAdminPeopleCard(settingsStore: SettingsStore) {
                 }
             },
         ) { Text(if (sending) "Отправляю…" else "Отправить серверы людям", fontWeight = FontWeight.Bold) }
-        sendReport?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        val autoReport by com.csqtt.client.MayakSyncAdmin.lastAutoReport.collectAsState()
+        (autoReport?.let { "Автоотправка: $it" } ?: sendReport)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
         Text(
             "Обновить все серверы: по очереди ставит последнюю версию сервера Бухты на каждый " +

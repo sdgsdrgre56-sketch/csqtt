@@ -20,17 +20,20 @@ internal object BuhtaPeople {
     const val MAX_SERVERS = 15
 
     /**
-     * Сервер по умолчанию, пока админка не прислала список: 93.123.84.180 (2 ядра, две комнаты).
+     * Серверы по умолчанию, пока админка не прислала список: у каждого своя комната Saby.
      */
     val DEFAULT_LINKS: List<String> = listOf(
         PanelApi.buildLink(
-            host = "93.123.84.180",
+            host = "194.87.30.212",
             peerPort = 1,
             password = "buhta",
-            rooms = listOf(
-                "01a1a7f6-2bd2-7d7f-b921-15125aebf1c1",
-                "68608f27-3fac-4962-80c5-0c877a208104",
-            ),
+            rooms = listOf("01a1a7f6-2bd2-7d7f-b921-15125aebf1c1"),
+        ),
+        PanelApi.buildLink(
+            host = "45.80.231.185",
+            peerPort = 1,
+            password = "buhta",
+            rooms = listOf("68608f27-3fac-4962-80c5-0c877a208104"),
         ),
     )
 

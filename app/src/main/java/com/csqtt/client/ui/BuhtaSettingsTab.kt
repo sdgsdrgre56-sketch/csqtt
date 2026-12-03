@@ -26,6 +26,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun BuhtaSettingsTab(settingsStore: SettingsStore) {
     val saved by settingsStore.vkHashes.collectAsStateWithLifecycle(initialValue = "")
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var text by remember { mutableStateOf("") }
     var edited by remember { mutableStateOf(false) }
     LaunchedEffect(saved) { if (!edited) text = saved }
@@ -33,9 +34,9 @@ internal fun BuhtaSettingsTab(settingsStore: SettingsStore) {
         if (!edited) return@LaunchedEffect
         delay(450)
         settingsStore.saveParticipantTunnelSettings(text.trim(), 1)
+        com.csqtt.client.MayakSyncAdmin.autoPublishBuhtaServers(ctx, settingsStore)
     }
     val parsedCount = BuhtaRoom.parseAll(text).size
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     var dns by remember { mutableStateOf(BuhtaRoom.dns(ctx)) }
     CsqttScreen(title = "Туннель", subtitle = "Комната вместо хэшей") {
         Column2(text, parsedCount, { text = it; edited = true })

@@ -5,7 +5,12 @@ package com.csqtt.client
 
 import android.content.Context
 import android.util.Base64
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -19,6 +24,37 @@ internal object MayakSyncAdmin {
     private const val API = "https://api.github.com/repos/${MayakSync.OWNER}/${MayakSync.REPO}/contents"
 
     fun hasToken(context: Context): Boolean = token(context) != null
+
+    private val autoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var autoJob: Job? = null
+
+    /**
+     * Админка сама отправляет людям список серверов после смены комнаты (вкладка «Туннель», «Деплой»):
+     * ждёт 5 с после последней правки, чтобы не слать на каждую букву. Итог — в журнал.
+     */
+    @Synchronized
+    fun autoPublishBuhtaServers(context: Context, store: SettingsStore) {
+        if (MayakConfig.SIMPLE_UI) return
+        val app = context.applicationContext
+        if (token(app) == null && yandex(app) == null) return
+        autoJob?.cancel()
+        autoJob = autoScope.launch {
+            delay(5_000)
+            try {
+                val (_, report) = publishBuhtaServers(app, store)
+                TunnelManager.addDeploySuccessLog("Серверы людям (авто): $report")
+                lastAutoReport.value = report
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TunnelManager.addDeployWarningLog("Серверы людям (авто) не отправлены: ${e.message}")
+                lastAutoReport.value = "Не отправлено: ${e.message}"
+            }
+        }
+    }
+
+    /** Последний итог автоотправки — показывается под кнопкой «Отправить серверы людям». */
+    val lastAutoReport = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
     fun saveToken(context: Context, token: String) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
