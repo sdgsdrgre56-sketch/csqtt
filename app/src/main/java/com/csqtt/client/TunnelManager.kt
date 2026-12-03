@@ -111,6 +111,7 @@ object TunnelManager {
     private const val PANEL_SERVER_RESTART_DELAY_MS = 4_000L
     private const val STARTUP_DIAGNOSTIC_MS = 30_000L
     private const val BUHTA_STALL_MS = 60_000L
+    private const val ROOM_FAILOVER_MS = 120_000L
     private const val BUHTA_STALL_COOLDOWN_MS = 180_000L
     @Volatile private var pendingExtras: List<BuhtaRoom.Target> = emptyList()
     @Volatile private var roomIndex = 0
@@ -1269,13 +1270,18 @@ object TunnelManager {
         activeScope.launch {
             delay(STARTUP_DIAGNOSTIC_MS)
             if (!isCurrent(identity) || activeWorkers.value > 0) return@launch
-            if (switchToNextRoom()) {
-                requestTransportRestart(
-                    appContext,
-                    "buhta_room_failover",
-                    "[КОМНАТА] Комната не ответила за ${STARTUP_DIAGNOSTIC_MS / 1000} с — переключаюсь на комнату ${roomIndex + 1}",
-                )
-                return@launch
+            if (roomsCount > 1) {
+                // Комната может подниматься долго: на запасную — только если за 2 минуты сервера так и нет.
+                delay(ROOM_FAILOVER_MS - STARTUP_DIAGNOSTIC_MS)
+                if (!isCurrent(identity) || activeWorkers.value > 0) return@launch
+                if (switchToNextRoom()) {
+                    requestTransportRestart(
+                        appContext,
+                        "buhta_room_failover",
+                        "[КОМНАТА] Сервер не ответил за ${ROOM_FAILOVER_MS / 1000} с — переключаюсь на комнату ${roomIndex + 1}",
+                    )
+                    return@launch
+                }
             }
             updateProcessLog(
                 identity,
