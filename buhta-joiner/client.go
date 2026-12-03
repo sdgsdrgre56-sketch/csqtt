@@ -7,7 +7,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -27,7 +26,7 @@ func init() {
 	// На Android нет /etc/resolv.conf, и чистый Go-резолвер ничего не находит. Берём DNS телефона
 	// (приложение передаёт их в BUHTA_DNS), затем запасные. В мобильных сетях с белыми списками
 	// Google DNS (8.8.8.8) часто закрыт — поэтому проверяем, какой реально отвечает.
-	if runtime.GOOS == "android" {
+	if onAndroid() {
 		dns := pickDNS()
 		net.DefaultResolver = &net.Resolver{
 			PreferGo: true,

@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   native:
-    name: Buhta engine (Go, android/arm64)
+    name: Buhta engine (Go, android arm64/armv7/x86_64)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -46,17 +46,20 @@ jobs:
             fi
           done
           grep -c "BEGIN CERTIFICATE" roots.pem
-      - name: Build libbuhta.so
+      - name: Build libbuhta.so (arm64, armv7, x86_64)
         working-directory: buhta-joiner
         env:
-          GOOS: android
-          GOARCH: arm64
           CGO_ENABLED: '0'
         run: |
-          mkdir -p ../out/arm64-v8a
-          go build -trimpath -ldflags "-s -w -checklinkname=0" -o ../out/arm64-v8a/libbuhta.so .
+          set -e
+          b() { mkdir -p "../out/$1"; GOOS=$2 GOARCH=$3 GOARM=${4:-} go build -trimpath -ldflags "-s -w -checklinkname=0" -o "../out/$1/libbuhta.so" .; }
+          b arm64-v8a android arm64
+          # 32-битные телефоны: сначала android/arm, иначе статический linux/arm (тоже запускается на Android)
+          b armeabi-v7a android arm 7 || b armeabi-v7a linux arm 7
+          b x86_64 android amd64 || b x86_64 linux amd64
+          ls -l ../out/*/libbuhta.so
       - name: Check library
-        run: test -s out/arm64-v8a/libbuhta.so
+        run: for a in arm64-v8a armeabi-v7a x86_64; do test -s out/$a/libbuhta.so; done
       - uses: actions/upload-artifact@v4
         with:
           name: libbuhta-arm64-v8a
@@ -239,7 +242,7 @@ jobs:
       - name: Check native libraries
         run: |
           ls -lR app/src/main/jniLibs
-          test -s app/src/main/jniLibs/arm64-v8a/libbuhta.so
+          for a in arm64-v8a armeabi-v7a x86_64; do test -s app/src/main/jniLibs/$a/libbuhta.so; done
 
       # Server binaries go only into the admin edition, which can install them over SSH.
       - uses: actions/download-artifact@v8

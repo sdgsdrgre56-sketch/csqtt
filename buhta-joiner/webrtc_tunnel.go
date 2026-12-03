@@ -17,7 +17,6 @@ import (
 	"math/rand"
 	"net"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
@@ -102,7 +101,7 @@ func AcceptAndConnect(offer *JingleOffer, responderJID string, iceServerInfos []
 	if *tunnelMode == "server" {
 		settingEngine.SetSRTPProtectionProfiles(dtls.SRTP_AEAD_AES_128_GCM, dtls.SRTP_AES128_CM_HMAC_SHA1_80)
 	}
-	if runtime.GOOS == "android" {
+	if onAndroid() {
 		if an, nerr := newAndroidNet(); nerr == nil {
 			settingEngine.SetNet(an)
 		} else {

@@ -17,7 +17,7 @@ import (
 var embeddedRoots []byte
 
 func init() {
-	if runtime.GOOS != "android" || os.Getenv("SSL_CERT_FILE") != "" {
+	if !onAndroid() || os.Getenv("SSL_CERT_FILE") != "" {
 		return
 	}
 	dir := os.Getenv("BUHTA_CACHE")
@@ -31,4 +31,13 @@ func init() {
 	if os.Getenv("SSL_CERT_DIR") == "" {
 		os.Setenv("SSL_CERT_DIR", "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts:/data/misc/user/0/cacerts-added")
 	}
+}
+
+// onAndroid: true и для сборки linux/arm, запущенной на телефоне (32-битные Android).
+func onAndroid() bool {
+	if runtime.GOOS == "android" {
+		return true
+	}
+	_, err := os.Stat("/system/bin/app_process")
+	return err == nil
 }
