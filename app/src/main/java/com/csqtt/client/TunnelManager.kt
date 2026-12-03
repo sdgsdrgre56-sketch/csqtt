@@ -1055,9 +1055,6 @@ object TunnelManager {
             return
         }
 
-        if (target.key.isEmpty()) {
-            updateLog("buhta_no_key", "[КЛЮЧ] Ключа buhta:// нет — сервер с ключами данные не пропустит. Вставьте ключ на вкладке «Туннель»", 99, true)
-        }
         val cmd = mutableListOf(
             binaryPath,
             "-room", target.room,
