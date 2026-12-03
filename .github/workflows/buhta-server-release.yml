@@ -8,7 +8,7 @@ on:
   push:
     branches: [mayak-admin-buhta]
     paths: [.github/workflows/buhta-server-release.yml]
-# release-trigger: 1
+# release-trigger: 2
 
 permissions:
   contents: write
@@ -42,5 +42,5 @@ jobs:
           gh release create "buhta-build-$n" buhta-joiner-linux-amd64 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "Сервер Бухты $n" \
-            --notes "Люди без ключа работают и при клиентах в панели; коды активации (1 код = 1 телефон); запасной адрес Saby."
+            --notes "Нет петли пакетов между серверами в одной комнате (огромный трафик у людей); предупреждение в журнале, если в комнате два сервера."
           echo "published buhta-build-$n"

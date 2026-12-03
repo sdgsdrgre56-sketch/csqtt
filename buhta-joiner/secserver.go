@@ -153,7 +153,7 @@ func (s *SecServer) onDatagram(dg []byte) {
 		return
 	}
 	if !s.secureMode() { // пока клиентов нет — старый открытый режим (один клиент 10.77.0.2)
-		if len(dg) >= 20 && dg[0]>>4 == 4 {
+		if len(dg) >= 20 && dg[0]>>4 == 4 && s.fromPhone(dg) {
 			s.tunWrite(dg)
 		}
 		return
@@ -166,10 +166,31 @@ func (s *SecServer) onDatagram(dg []byte) {
 	default:
 		// Люди без ключа («Маяк людям» по ссылке комнаты) работают и когда в панели есть
 		// клиенты с ключами: голый IPv4-пакет идёт в TUN как в открытом режиме.
-		if len(dg) >= 20 && dg[0]>>4 == 4 {
+		if len(dg) >= 20 && dg[0]>>4 == 4 && s.fromPhone(dg) {
 			s.tunWrite(dg)
 		}
 	}
+}
+
+var otherServerWarned atomic.Int64
+
+// fromPhone: голый IPv4 из комнаты берём, только если он от телефона (адрес 10.77.x.x) и идёт
+// наружу или на сам сервер. Если в одной комнате два сервера, каждый видит ответы другого
+// (снаружи → 10.77.x.x); раньше они писали их в свой TUN, ядро отдавало обратно в комнату —
+// и пакеты гонялись между серверами бесконечно (сотни Мбит/с «чужого» трафика у всех телефонов).
+func (s *SecServer) fromPhone(pkt []byte) bool {
+	src10 := pkt[12] == 10 && pkt[13] == 77
+	dst10 := pkt[16] == 10 && pkt[17] == 77
+	if src10 && (!dst10 || pkt[19] == 1) {
+		return true
+	}
+	if !src10 && dst10 {
+		now := time.Now().Unix()
+		if last := otherServerWarned.Load(); now-last > 60 && otherServerWarned.CompareAndSwap(last, now) {
+			log.Printf("[WARN] в этой комнате есть ещё один сервер Бухты: у каждого сервера должна быть своя комната")
+		}
+	}
+	return false
 }
 
 func (s *SecServer) onHello(dg []byte) {
@@ -261,6 +282,9 @@ func (s *SecServer) onData(dg []byte) {
 // fromTun обрабатывает пакет, прочитанный из TUN (ответ из интернета).
 func (s *SecServer) fromTun(pkt []byte) {
 	if len(pkt) < 20 || pkt[0]>>4 != 4 {
+		return
+	}
+	if pkt[16] != 10 || pkt[17] != 77 { // в комнату — только пакеты для телефонов
 		return
 	}
 	if !s.secureMode() {
