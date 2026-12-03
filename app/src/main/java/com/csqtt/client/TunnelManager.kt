@@ -1243,18 +1243,14 @@ object TunnelManager {
         if (sending && wdStallSince == 0L) wdStallSince = now
         if (wdStallSince == 0L || now - wdStallSince < BUHTA_STALL_MS) return
         if (now - wdLastRestart < BUHTA_STALL_COOLDOWN_MS) return
-        val ctx = activeContext() ?: return
         wdLastRestart = now
         wdStallSince = 0L
-        val switched = switchToNextRoom()
-        requestTransportRestart(
-            ctx,
-            if (switched) "buhta_room_failover" else "buhta_stall",
-            if (switched) {
-                "[СТОРОЖ] Ответов нет ${BUHTA_STALL_MS / 1000} с — переключаюсь на запасную комнату ${roomIndex + 1}"
-            } else {
-                "[СТОРОЖ] Ответов из туннеля нет ${BUHTA_STALL_MS / 1000} с — переподключаю комнату"
-            },
+        // Только запись в журнал: перезапуск комнаты рвал рабочие соединения (видео, Telegram).
+        updateLog(
+            "buhta_stall",
+            "[СТОРОЖ] Ответов из туннеля нет ${BUHTA_STALL_MS / 1000} с (без перезапуска)",
+            20,
+            false,
         )
     }
 
