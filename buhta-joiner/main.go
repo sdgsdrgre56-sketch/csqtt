@@ -96,18 +96,36 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout+20*time.Second)
 	defer cancel()
 
-	u, err := url.Parse(*server)
-	must(err)
-	q := u.Query()
-	q.Set("room", *room)
-	u.RawQuery = q.Encode()
-
-	log.Printf("connecting to %s", u.String())
+	// Запасные адреса того же сервера звонков: у части операторов (МТС в белых списках)
+	// vcall.saby.ru закрыт, а старый домен vcall.sbis.ru открыт.
+	servers := []string{*server}
+	if *server == "wss://vcall.saby.ru/xmpp-websocket/" {
+		servers = append(servers, "wss://vcall.sbis.ru/xmpp-websocket/")
+	}
 	dialer := websocket.Dialer{
 		Subprotocols:     []string{"xmpp"},
 		HandshakeTimeout: 15 * time.Second,
 	}
-	conn, _, err := dialer.DialContext(ctx, u.String(), nil)
+	var conn *websocket.Conn
+	var err error
+	for i, srv := range servers {
+		u, perr := url.Parse(srv)
+		must(perr)
+		q := u.Query()
+		q.Set("room", *room)
+		u.RawQuery = q.Encode()
+		log.Printf("connecting to %s", u.String())
+		conn, _, err = dialer.DialContext(ctx, u.String(), nil)
+		if err == nil {
+			break
+		}
+		if i < len(servers)-1 {
+			log.Printf("[ws] %s не открылся: %v — пробую запасной адрес", u.Host, err)
+		}
+	}
+	if err != nil {
+		log.Printf("[status] error сервер звонков Saby недоступен: %v", err)
+	}
 	must(err)
 	defer conn.Close()
 
