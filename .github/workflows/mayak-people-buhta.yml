@@ -323,7 +323,7 @@ jobs:
           echo "BUHTA_ACT_SECRET=$s" >> "$GITHUB_ENV"
 
       - name: "Unit tests (Бухта — коды, ссылки, служебный пакет)"
-        run: bash gradlew testClientReleaseUnitTest --tests 'com.csqtt.client.BuhtaPeopleTest' --no-daemon --console=plain --stacktrace
+        run: bash gradlew :app:testClientDebugUnitTest --tests 'com.csqtt.client.BuhtaPeopleTest' --no-daemon --console=plain --stacktrace
 
       - name: Build release APK (people edition)
         run: bash gradlew assembleClientRelease --no-daemon --console=plain --stacktrace
