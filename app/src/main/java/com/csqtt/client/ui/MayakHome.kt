@@ -148,7 +148,7 @@ internal fun MayakBeaconButton(
     modifier: Modifier = Modifier,
     // Mayak: "🇫🇮 77" under the lighthouse while connected (server country and live streams); "" hides it.
     badge: String = "",
-    size: androidx.compose.ui.unit.Dp = 248.dp,
+    boxSize: androidx.compose.ui.unit.Dp = 248.dp,
 ) {
     // Mayak: the animation runs only while connecting or connected; switched off, the lighthouse is a
     // still picture and the phone draws no frames for it.
@@ -187,7 +187,7 @@ internal fun MayakBeaconButton(
         else -> MayakPalette.DiscBorder
     }
 
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(boxSize), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val discRadius = size.minDimension * (108f / 248f)
             if (connected) {
@@ -212,7 +212,7 @@ internal fun MayakBeaconButton(
         }
         Box(
             modifier = Modifier
-                .size(size * (216f / 248f))
+                .size(boxSize * (216f / 248f))
                 .clip(CircleShape)
                 .background(if (connected) MayakPalette.DiscLit else MayakPalette.Disc)
                 .border(2.dp, borderColor, CircleShape)
@@ -226,10 +226,10 @@ internal fun MayakBeaconButton(
         ) {
             val newYear = isNewYearSeason()
             if (newYear) {
-                Canvas(modifier = Modifier.size(size * (172f / 248f))) {
+                Canvas(modifier = Modifier.size(boxSize * (172f / 248f))) {
                     drawNewYearTree(lit = lit, twinkle = if (connected || connecting) blink else 1f)
                 }
-            } else Canvas(modifier = Modifier.size(size * (172f / 248f))) {
+            } else Canvas(modifier = Modifier.size(boxSize * (172f / 248f))) {
                 drawLighthouse(
                     lit = lit,
                     beamScale = if (connected) sweep else 1f,
@@ -722,7 +722,7 @@ internal fun MayakHome(
             val serverFlag = rememberLinkFlags(listOf(serverHost), listOf(serverCountry))[0].orEmpty()
             if (isNewYearSeason()) NewYearCountdown()
             MayakBeaconButton(
-                size = beaconSize,
+                boxSize = beaconSize,
                 state = state,
                 enabled = canToggle,
                 actionLabel = if (tunnelRunning || isStarting || autoPausedForWifi) "Выключить" else "Включить",
