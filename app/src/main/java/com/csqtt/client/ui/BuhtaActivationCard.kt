@@ -68,14 +68,29 @@ internal fun BuhtaActivationCard(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         when {
-            active -> Text(
-                text = "Доступ до " + SimpleDateFormat("d MMMM", Locale("ru")).format(Date(status.activeUntil)) +
-                    " · осталось " + daysLeft + " дн.",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = if (daysLeft <= 3) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center,
-            )
+            active -> Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Доступ до " + SimpleDateFormat("d MMMM", Locale("ru")).format(Date(status.activeUntil)),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "$daysLeft " + daysWordRu(daysLeft),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (daysLeft <= 3) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                if (!showInput) {
+                    TextButton(onClick = { editing = true }) {
+                        Text("Ввести код", fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFFFFD166))
+                    }
+                }
+            }
             status.inGrace(now) -> Text(
                 text = "Пробный доступ: ещё " + ((status.graceUntil - now) / 60_000L + 1) +
                     " мин. Введите код, который вам прислали",
@@ -122,8 +137,6 @@ internal fun BuhtaActivationCard(modifier: Modifier = Modifier) {
                     TextButton(onClick = { editing = false; code = "" }) { Text("Отмена") }
                 }
             }
-        } else {
-            TextButton(onClick = { editing = true }) { Text("Ввести новый код") }
         }
         message?.let {
             Text(
@@ -134,4 +147,11 @@ internal fun BuhtaActivationCard(modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+private fun daysWordRu(n: Int): String = when {
+    n % 100 in 11..14 -> "дней"
+    n % 10 == 1 -> "день"
+    n % 10 in 2..4 -> "дня"
+    else -> "дней"
 }

@@ -343,7 +343,18 @@ fun MainScreen(
     val navigationDragSlop = with(density) { 6.dp.toPx() }
 
     val activeNavItems = remember(csqttLinkMode) {
-        if (csqttLinkMode || MayakConfig.SIMPLE_UI) {
+        if (MayakConfig.SIMPLE_UI) {
+            // Маяк людям: понятные названия вкладок.
+            navItems.filter { it.id != 2 }.map { item ->
+                when (item.id) {
+                    0 -> item.copy(labelRes = R.string.nav_home)
+                    1 -> item.copy(labelRes = R.string.nav_servers)
+                    3 -> item.copy(labelRes = R.string.nav_exceptions_full)
+                    5 -> item.copy(labelRes = R.string.nav_help)
+                    else -> item
+                }
+            }
+        } else if (csqttLinkMode) {
             navItems.filter { it.id != 2 }
         } else {
             navItems

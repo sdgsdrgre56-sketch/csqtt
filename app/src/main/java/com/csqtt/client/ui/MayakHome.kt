@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -220,7 +221,12 @@ internal fun MayakBeaconButton(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(modifier = Modifier.size(172.dp)) {
+            val newYear = isNewYearSeason()
+            if (newYear) {
+                Canvas(modifier = Modifier.size(172.dp)) {
+                    drawNewYearTree(lit = lit, twinkle = if (connected || connecting) blink else 1f)
+                }
+            } else Canvas(modifier = Modifier.size(172.dp)) {
                 drawLighthouse(
                     lit = lit,
                     beamScale = if (connected) sweep else 1f,
@@ -262,9 +268,9 @@ private fun MayakUptime() {
     val uptimeSeconds by TunnelManager.uptimeSeconds.collectAsStateWithLifecycle()
     Text(
         text = formatMayakUptime(uptimeSeconds),
-        style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onBackground,
+        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+        fontWeight = FontWeight.SemiBold,
+        color = Color(0xFFB9C7E3),
     )
 }
 
@@ -642,29 +648,57 @@ internal fun MayakHome(
     val title = when {
         autoPausedForWifi -> "Пауза: вы в Wi-Fi"
         tunnelStopping -> "Отключение…"
-        tunnelRunning -> "Подключено"
+        tunnelRunning -> "Интернет работает"
         isStarting -> "Подключение…"
         cooldownActive -> "Подождите…"
-        else -> "Отключено"
+        else -> "Интернет выключен"
     }
-    val hint = when {
+    val hint = (when {
         autoPausedForWifi -> "Туннель включится сам, когда Wi-Fi пропадёт"
         tunnelStopping -> "Ещё пара секунд"
-        tunnelRunning -> "Нажмите на маяк, чтобы выключить"
+        tunnelRunning -> if (serverPosition > 0) "Сервер $serverPosition" else "Нажмите «Выключить»"
         isStarting -> "Обычно это занимает несколько секунд"
         cooldownActive -> "Маяк можно будет включить через пару секунд"
-        else -> "Нажмите на маяк, чтобы включить"
-    }
+        else -> "Нажмите «Включить»"
+    }).let { if (isNewYearSeason()) it.replace("на маяк", "на ёлку") else it }
+
     val titleColor = when (state) {
-        MayakBeaconState.Connected -> MaterialTheme.colorScheme.primary
+        MayakBeaconState.Connected -> Color(0xFF7BE495)
         MayakBeaconState.Connecting -> MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
         else -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f)
     }
 
+    val newYear = isNewYearSeason()
+    Box(modifier = Modifier.fillMaxSize()) {
+    if (newYear) NewYearSnow(Modifier.fillMaxSize())
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val pillFlag = rememberLinkFlags(listOf(serverHost), listOf(serverCountry))[0].orEmpty()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (newYear) newYearGreeting() else "",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFFFD166),
+                modifier = Modifier.weight(1f),
+            )
+            if (serverPosition > 0) {
+                Text(
+                    text = listOf(pillFlag, "Сервер $serverPosition").filter { it.isNotEmpty() }.joinToString(" "),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color(0xFFDDE5F5),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -674,6 +708,7 @@ internal fun MayakHome(
         ) {
             val liveStreams by TunnelManager.activeWorkers.collectAsState()
             val serverFlag = rememberLinkFlags(listOf(serverHost), listOf(serverCountry))[0].orEmpty()
+            if (isNewYearSeason()) NewYearCountdown()
             MayakBeaconButton(
                 state = state,
                 enabled = canToggle,
@@ -690,7 +725,7 @@ internal fun MayakHome(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = title,
+                    text = if (tunnelRunning) "✓ $title" else title,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = titleColor,
@@ -705,15 +740,35 @@ internal fun MayakHome(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
-                Row(horizontalArrangement = Arrangement.Center) {
-                    if (tunnelRunning) {
-                        MayakSpeedCheckButton()
+                // Большая кнопка со словами: не все догадываются, что нажимать надо на сам маяк.
+                val turnOff = tunnelRunning || isStarting || autoPausedForWifi
+                if (turnOff) {
+                    OutlinedButton(
+                        onClick = onToggleTunnel,
+                        enabled = canToggle,
+                        shape = RoundedCornerShape(50),
+                        border = androidx.compose.foundation.BorderStroke(2.dp, Color(0xFFFFD166)),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(60.dp),
+                    ) {
+                        androidx.compose.material3.Icon(Icons.Rounded.PowerSettingsNew, null, tint = Color(0xFFFFD166))
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                        Text("ВЫКЛЮЧИТЬ", fontWeight = FontWeight.ExtraBold, color = Color(0xFFFFD166), style = MaterialTheme.typography.titleMedium)
                     }
-                    MayakConnectionCheckButton(
-                        settingsStore = null,
-                        hashNotice = hashNotice,
-                        hashesKnown = hashesKnown,
-                    )
+                } else {
+                    Button(
+                        onClick = onToggleTunnel,
+                        enabled = canToggle,
+                        shape = RoundedCornerShape(50),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFE5383B),
+                            contentColor = Color.White,
+                        ),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(60.dp),
+                    ) {
+                        androidx.compose.material3.Icon(Icons.Rounded.PowerSettingsNew, null)
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                        Text("ВКЛЮЧИТЬ", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                    }
                 }
                 // Shown while switched off with more than one server, and during its own search
                 // (then it stops the search). Same yellow as the selected speed chip.
@@ -744,36 +799,6 @@ internal fun MayakHome(
                         text = firstWorkingText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                if (serverCount > 1 && serverPosition > 0) {
-                    Text(
-                        text = "Сервер $serverPosition из $serverCount",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                if (serverNote.isNotBlank() && (tunnelRunning || isStarting)) {
-                    Text(
-                        text = serverNote,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                if (accessUntil > 0L) {
-                    val daysLeft = accessDaysLeft(accessUntil)
-                    Text(
-                        text = accessText(daysLeft),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (daysLeft <= 3) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                        },
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -829,6 +854,7 @@ internal fun MayakHome(
         }
         // Бухта: «скорость» (потоки ВК) больше не нужна; вместо неё — код активации.
         BuhtaActivationCard(modifier = Modifier.padding(bottom = 12.dp))
+    }
     }
 }
 
