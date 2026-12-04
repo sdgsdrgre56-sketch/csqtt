@@ -2,12 +2,10 @@ name: Mayak Admin Buhta (build)
 
 # Ветка mayak-admin-buhta: Маяк Админ с Бухтой. Собирает ТОЛЬКО админ-издание.
 # Не трогает канал обновлений людей: нет релизов build-N и зеркала на Яндекс.Диск.
-# Каждый push выкладывает пре-релиз mayak-admin-buhta-N: приложение само его находит и обновляется.
+# Собирается ТОЛЬКО вручную (workflow_dispatch): правки для людей админку не обновляют.
+# Выпуск админки — только по слову владельца.
 
 on:
-  push:
-    branches: [mayak-admin-buhta]
-    paths-ignore: [.github/workflows/buhta-room-check.yml, ci/room-check/**]
   workflow_dispatch:
     inputs:
       publish:
