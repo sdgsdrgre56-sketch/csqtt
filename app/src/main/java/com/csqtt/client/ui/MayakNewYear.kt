@@ -12,12 +12,25 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import java.util.Calendar
+
+/** Тёмная ли сейчас тема приложения (по фону), чтобы цвета читались и в светлой теме. */
+@Composable
+internal fun mayakDarkUi(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+/** Золото: яркое на тёмном фоне, тёмное на светлом. */
+@Composable
+internal fun festiveGold(): Color = if (mayakDarkUi()) Color(0xFFFFD166) else Color(0xFFA86A00)
+
+/** Зелёный «Интернет работает»: читается на обоих фонах. */
+@Composable
+internal fun festiveGreen(): Color = if (mayakDarkUi()) Color(0xFF7BE495) else Color(0xFF1B8A4C)
 
 /** Новогодний вид: с 1 декабря по 15 января вместо маяка — ёлочка (по времени телефона). */
 internal fun isNewYearSeason(now: Calendar = Calendar.getInstance()): Boolean {
@@ -110,7 +123,7 @@ internal fun NewYearCountdown() {
                 "С Новым ${cal.get(Calendar.YEAR)} годом!",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
-                color = Gold,
+                color = festiveGold(),
             )
         } else {
             val target = Calendar.getInstance().apply {
@@ -126,7 +139,7 @@ internal fun NewYearCountdown() {
                 "До Нового года: $days ${daysWord(days)} %02d:%02d:%02d".format(h, m, s),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold,
-                color = Gold,
+                color = festiveGold(),
             )
         }
     }
@@ -152,13 +165,13 @@ internal fun newYearGreeting(now: Calendar = Calendar.getInstance()): String {
 /** Неподвижные снежинки на фоне главного экрана (без анимации — не грузит старые телефоны). */
 @Composable
 internal fun NewYearSnow(modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
+    val color = if (mayakDarkUi()) Color.White.copy(alpha = 0.35f) else Color(0xFF6A8CC7).copy(alpha = 0.35f)
     androidx.compose.foundation.Canvas(modifier = modifier) {
         val flakes = listOf(
             0.08f to 0.05f, 0.88f to 0.09f, 0.20f to 0.16f, 0.70f to 0.22f, 0.05f to 0.36f,
             0.93f to 0.40f, 0.14f to 0.55f, 0.86f to 0.60f, 0.40f to 0.03f, 0.60f to 0.12f,
             0.03f to 0.72f, 0.95f to 0.78f,
         )
-        val color = Color.White.copy(alpha = 0.35f)
         flakes.forEachIndexed { i, (fx, fy) ->
             val c = Offset(size.width * fx, size.height * fy)
             val r = (5 + (i % 3) * 3).dp.toPx()

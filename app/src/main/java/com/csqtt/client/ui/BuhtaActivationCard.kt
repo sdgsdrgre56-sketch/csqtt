@@ -87,7 +87,7 @@ internal fun BuhtaActivationCard(modifier: Modifier = Modifier) {
                 }
                 if (!showInput) {
                     TextButton(onClick = { editing = true }) {
-                        Text("Ввести код", fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFFFFD166))
+                        Text("Ввести код", fontWeight = FontWeight.Bold, color = festiveGold())
                     }
                 }
             }

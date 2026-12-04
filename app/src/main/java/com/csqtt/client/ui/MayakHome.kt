@@ -15,6 +15,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -146,6 +148,7 @@ internal fun MayakBeaconButton(
     modifier: Modifier = Modifier,
     // Mayak: "🇫🇮 77" under the lighthouse while connected (server country and live streams); "" hides it.
     badge: String = "",
+    size: androidx.compose.ui.unit.Dp = 248.dp,
 ) {
     // Mayak: the animation runs only while connecting or connected; switched off, the lighthouse is a
     // still picture and the phone draws no frames for it.
@@ -184,7 +187,7 @@ internal fun MayakBeaconButton(
         else -> MayakPalette.DiscBorder
     }
 
-    Box(modifier = modifier.size(248.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val discRadius = size.minDimension * (108f / 248f)
             if (connected) {
@@ -209,7 +212,7 @@ internal fun MayakBeaconButton(
         }
         Box(
             modifier = Modifier
-                .size(216.dp)
+                .size(size * (216f / 248f))
                 .clip(CircleShape)
                 .background(if (connected) MayakPalette.DiscLit else MayakPalette.Disc)
                 .border(2.dp, borderColor, CircleShape)
@@ -223,10 +226,10 @@ internal fun MayakBeaconButton(
         ) {
             val newYear = isNewYearSeason()
             if (newYear) {
-                Canvas(modifier = Modifier.size(172.dp)) {
+                Canvas(modifier = Modifier.size(size * (172f / 248f))) {
                     drawNewYearTree(lit = lit, twinkle = if (connected || connecting) blink else 1f)
                 }
-            } else Canvas(modifier = Modifier.size(172.dp)) {
+            } else Canvas(modifier = Modifier.size(size * (172f / 248f))) {
                 drawLighthouse(
                     lit = lit,
                     beamScale = if (connected) sweep else 1f,
@@ -270,7 +273,7 @@ private fun MayakUptime() {
         text = formatMayakUptime(uptimeSeconds),
         style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
         fontWeight = FontWeight.SemiBold,
-        color = Color(0xFFB9C7E3),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -663,7 +666,7 @@ internal fun MayakHome(
     }).let { if (isNewYearSeason()) it.replace("на маяк", "на ёлку") else it }
 
     val titleColor = when (state) {
-        MayakBeaconState.Connected -> Color(0xFF7BE495)
+        MayakBeaconState.Connected -> festiveGreen()
         MayakBeaconState.Connecting -> MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
         else -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f)
     }
@@ -684,32 +687,42 @@ internal fun MayakHome(
                 text = if (newYear) newYearGreeting() else "",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFFFFD166),
+                color = festiveGold(),
                 modifier = Modifier.weight(1f),
             )
             if (serverPosition > 0) {
                 Text(
                     text = listOf(pillFlag, "Сервер $serverPosition").filter { it.isNotEmpty() }.joinToString(" "),
                     style = MaterialTheme.typography.labelLarge,
-                    color = Color(0xFFDDE5F5),
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.10f))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }
-        Column(
+        // Маленькие и старые экраны: середина прокручивается, а маяк/ёлка уменьшается, чтобы кнопка была видна.
+        androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
+        ) {
+        val viewport = maxHeight
+        val beaconSize = (viewport - 330.dp).coerceIn(150.dp, 248.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .heightIn(min = viewport),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         ) {
             val liveStreams by TunnelManager.activeWorkers.collectAsState()
             val serverFlag = rememberLinkFlags(listOf(serverHost), listOf(serverCountry))[0].orEmpty()
             if (isNewYearSeason()) NewYearCountdown()
             MayakBeaconButton(
+                size = beaconSize,
                 state = state,
                 enabled = canToggle,
                 actionLabel = if (tunnelRunning || isStarting || autoPausedForWifi) "Выключить" else "Включить",
@@ -747,12 +760,12 @@ internal fun MayakHome(
                         onClick = onToggleTunnel,
                         enabled = canToggle,
                         shape = RoundedCornerShape(50),
-                        border = androidx.compose.foundation.BorderStroke(2.dp, Color(0xFFFFD166)),
+                        border = androidx.compose.foundation.BorderStroke(2.dp, festiveGold()),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(60.dp),
                     ) {
-                        androidx.compose.material3.Icon(Icons.Rounded.PowerSettingsNew, null, tint = Color(0xFFFFD166))
+                        androidx.compose.material3.Icon(Icons.Rounded.PowerSettingsNew, null, tint = festiveGold())
                         androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
-                        Text("ВЫКЛЮЧИТЬ", fontWeight = FontWeight.ExtraBold, color = Color(0xFFFFD166), style = MaterialTheme.typography.titleMedium)
+                        Text("ВЫКЛЮЧИТЬ", fontWeight = FontWeight.ExtraBold, color = festiveGold(), style = MaterialTheme.typography.titleMedium)
                     }
                 } else {
                     Button(
@@ -803,6 +816,7 @@ internal fun MayakHome(
                     )
                 }
             }
+        }
         }
         // Mayak: an announcement from the admin, until the person closes it.
         val announcement by com.csqtt.client.MayakSync.announcement.collectAsState()
