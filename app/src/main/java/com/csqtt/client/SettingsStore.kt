@@ -829,6 +829,26 @@ class SettingsStore(context: Context) {
     }
 
     /** Бухта (админка): комнаты Saby сервера [profile] — то, что вписано на вкладке «Туннель». */
+    /**
+     * Одна комната Saby — один сервер: если комната из [roomText] уже задана у другого сервера,
+     * возвращает «сервер N (ip)», иначе null. Проверяем относительно текущего сервера.
+     */
+    internal suspend fun roomTakenBy(roomText: String): String? {
+        val mine = BuhtaRoom.parseAll(roomText).map { it.room }.toSet()
+        if (mine.isEmpty()) return null
+        val active = activeProfile.first()
+        val profiles = adminPanelProfiles(MayakConfig.ADMIN_SERVERS)
+        for (p in 0 until MayakConfig.ADMIN_SERVERS) {
+            if (p == active) continue
+            val other = BuhtaRoom.parseAll(roomsOf(p)).map { it.room }
+            if (other.any { it in mine }) {
+                val host = profiles.getOrNull(p)?.host.orEmpty()
+                return "сервер ${p + 1}" + if (host.isNotBlank()) " ($host)" else ""
+            }
+        }
+        return null
+    }
+
     internal suspend fun roomsOf(profile: Int): String =
         dataStore.data.map { prefs -> prefs[getProfileKey(VK_HASHES, profile)] ?: "" }.first()
 

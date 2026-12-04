@@ -662,6 +662,9 @@ internal suspend fun performSetRoom(
     try {
         val targets = BuhtaRoom.parseAll(room)
         if (targets.isEmpty()) throw IOException("Это не ссылка на комнату Saby Meet")
+        settingsStore.roomTakenBy(room)?.let {
+            throw IOException("Эта комната уже стоит у: $it. Одна комната — один сервер: создайте в Saby новую встречу")
+        }
         val roomsArg = targets.joinToString(",") { it.room }
         val r = runBuhtaScript(
             context, host, user, pass, port, privateKey, keyPassphrase,
