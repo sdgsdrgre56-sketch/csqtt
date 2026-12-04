@@ -75,17 +75,17 @@ if [ -n "$xy" ]; then
   tap_text "Активировать"; sleep 3; shot 03-код-принят
   if has_text "Код принят\|Доступ до"; then note "OK: верный код принят, срок показан"; else note "ОШИБКА: верный код не принят"; fail=1; fi
   # повторно тот же код
-  tap_text "Ввести новый код" && { sleep 1; xy2=$(find_xy "XXXX-XXXX"); [ -n "$xy2" ] && adb shell input tap $xy2; adb shell input text "$CODE"; adb shell input keyevent 111; tap_text "Активировать"; sleep 2; shot 04-повтор-кода
+  tap_text "Ввести код" && { sleep 1; xy2=$(find_xy "XXXX-XXXX"); [ -n "$xy2" ] && adb shell input tap $xy2; adb shell input text "$CODE"; adb shell input keyevent 111; tap_text "Активировать"; sleep 2; shot 04-повтор-кода
     if has_text "уже был использован"; then note "OK: повтор кода отклонён"; else note "ОШИБКА: повтор кода не отклонён"; fail=1; fi; }
 else
   note "ОШИБКА: нет поля для кода"; fail=1
 fi
 
 adb shell input keyevent 111; sleep 1  # спрятать клавиатуру (не «назад»: он закрывает приложение)
-for tab in "Ссылка" "Исключ" "Логи" "О прил"; do
+for tab in "Серверы" "Исключения" "Логи" "Помощь"; do
   if tap_text "$tab"; then
     shot "05-вкладка-$tab"
-    if [ "$tab" = "Ссылка" ]; then
+    if [ "$tab" = "Серверы" ]; then
       if has_text "Хэши звонков\|Режим кредов\|Откуда брать хэши\|Транспорт"; then note "ОШИБКА: на «Ссылке» остались настройки ВК"; fail=1; else note "OK: на «Ссылке» нет настроек ВК"; fi
       if has_text "194.87.30.212\|Сервер\|серв"; then note "OK: встроенный сервер виден"; fi
     fi
@@ -93,7 +93,7 @@ for tab in "Ссылка" "Исключ" "Логи" "О прил"; do
 done
 
 # включение маяка без сервера в эмуляторе: приложение не должно падать
-tap_text "Подкл" && sleep 2
+tap_text "Главная" && sleep 2
 xy=$(find_xy "Включить")
 if [ -n "$xy" ]; then
   adb shell input tap $xy; sleep 4
