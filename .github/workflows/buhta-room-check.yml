@@ -6,7 +6,7 @@ on:
   push:
     branches: [mayak-admin-buhta]
     paths: [.github/workflows/buhta-room-check.yml, ci/room-check/**]
-# check-trigger: 2
+# check-trigger: 3
 
 jobs:
   check:
