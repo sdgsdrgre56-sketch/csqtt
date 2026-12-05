@@ -91,6 +91,24 @@ func startPanel(addr string, st *Store, sec *SecServer, dir string) {
 	mux.HandleFunc("GET /api/clients/{id}/link", p.auth(p.link))
 	mux.HandleFunc("GET /api/logs", p.auth(func(w http.ResponseWriter, r *http.Request) { jsonOut(w, logRing.tail(200)) }))
 	mux.HandleFunc("POST /api/password", p.auth(p.password))
+	// «Маяк людям»: предел скорости на каждого человека (0 — без ограничения).
+	mux.HandleFunc("GET /api/people", p.auth(func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, map[string]any{"limit_mbps": readPeopleLimit(dir)})
+	}))
+	mux.HandleFunc("PUT /api/people", p.auth(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			LimitMbps float64 `json:"limit_mbps"`
+		}
+		if json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&in) != nil || in.LimitMbps < 0 || in.LimitMbps > 1000 {
+			jsonErr(w, 400, "неверное значение")
+			return
+		}
+		if err := setPeopleLimit(dir, in.LimitMbps); err != nil {
+			jsonErr(w, 500, err.Error())
+			return
+		}
+		jsonOut(w, map[string]any{"ok": true})
+	}))
 	// «Маяк людям»: привязка кода активации к телефону (только изнутри туннеля, без логина).
 	act := loadActivations(dir)
 	go act.listenUDP("10.77.0.1:8789")

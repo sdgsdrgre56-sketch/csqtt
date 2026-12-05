@@ -151,6 +151,12 @@ dialog h2{margin-bottom:20px;font-size:22px}
         <div class="kv"><span>Комната Saby Meet</span><code id="k_room">–</code></div>
         <div class="kv"><span>Открытый ключ сервера</span><code id="k_key">–</code></div>
       </div>
+      <div class="glass-panel setting-card"><h3>Скорость людям</h3>
+        <div class="stat-sub">Предел на каждого человека с «Маяк людям». Меньше — меньше чужого трафика и расхода батареи у соседей по комнате.</div>
+        <div class="ig"><label>Мбит/с на человека</label>
+          <select id="pl_sel"><option value="3">3</option><option value="5">5</option><option value="7">7</option><option value="10">10</option><option value="0">Максимум (без ограничения)</option></select></div>
+        <button class="btn btn-primary" id="pl_save">Сохранить</button>
+      </div>
       <div class="glass-panel setting-card"><h3>Сменить пароль панели</h3>
         <div class="ig"><label>Старый пароль</label><input id="p_old" type="password"></div>
         <div class="ig"><label>Новый пароль (от 8 символов)</label><input id="p_new" type="password"></div>
@@ -236,7 +242,7 @@ function refresh(){
   api('GET','/api/stats').then(function(s){
     $('s_clients').textContent=s.clients;$('s_online').textContent='онлайн: '+s.online;$('s_onbar').style.width=(s.clients?Math.round(100*s.online/s.clients):0)+'%';
     $('s_in').textContent=fmtB(s.bytes_in);$('s_out').textContent=fmtB(s.bytes_out);$('s_up').textContent=fmtUp(s.uptime_sec);
-    $('k_room').textContent=s.room||'–';$('k_key').textContent=s.server_key||'–';
+    $('k_room').textContent=s.room||'–';if(!window._plLoaded){window._plLoaded=1;loadPeople()}$('k_key').textContent=s.server_key||'–';
     var now=Date.now();
     if(prevT){var dt=(now-prevT)/1000,vi=Math.max(0,(s.bytes_in-prevIn)*8/dt/1e6),vo=Math.max(0,(s.bytes_out-prevOut)*8/dt/1e6);
       serIn.push(vi);serOut.push(vo);if(serIn.length>80){serIn.shift();serOut.shift()}
@@ -348,6 +354,8 @@ document.querySelectorAll('.tab-btn').forEach(function(b){b.onclick=function(){
 }});
 function loadLogs(){api('GET','/api/logs').then(function(l){var b=$('logbox');b.textContent=l.join('\n');b.scrollTop=b.scrollHeight}).catch(onErr)}
 $('l_ref').onclick=loadLogs;
+function loadPeople(){api('GET','/api/people').then(function(j){var v=String(j.limit_mbps||0),s=$('pl_sel');if(![].some.call(s.options,function(o){return o.value===v})){var o=document.createElement('option');o.value=v;o.textContent=v;s.appendChild(o)}s.value=v}).catch(function(){})}
+$('pl_save').onclick=function(){api('PUT','/api/people',{limit_mbps:Number($('pl_sel').value)}).then(function(){toast('Сохранено, действует через 5 секунд')}).catch(function(e){toast(e.message,true)})};
 $('p_save').onclick=function(){api('POST','/api/password',{old:$('p_old').value,new:$('p_new').value}).then(function(){toast('Пароль изменён');$('p_old').value='';$('p_new').value=''}).catch(function(e){toast(e.message,true)})};
 
 api('GET','/api/me').then(start).catch(function(){show(false)});

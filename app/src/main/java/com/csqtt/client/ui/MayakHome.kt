@@ -642,24 +642,30 @@ internal fun MayakHome(
 
     val canToggle = !tunnelStopping &&
         (tunnelRunning || isStarting || autoPausedForWifi || !cooldownActive || !configurationValid)
+    // «Интернет работает» и зелёная галочка — только когда сервер в комнате Saby реально найден
+    // (движок сообщил «[status] connected»), а не просто запущен.
+    val roomWorkers by com.csqtt.client.TunnelManager.activeWorkers.collectAsState()
+    val roomUp = tunnelRunning && roomWorkers > 0
     val state = when {
         autoPausedForWifi || tunnelStopping -> MayakBeaconState.Waiting
-        tunnelRunning -> MayakBeaconState.Connected
+        roomUp -> MayakBeaconState.Connected
+        tunnelRunning -> MayakBeaconState.Connecting
         isStarting -> MayakBeaconState.Connecting
         else -> MayakBeaconState.Off
     }
     val title = when {
         autoPausedForWifi -> "Пауза: вы в Wi-Fi"
         tunnelStopping -> "Отключение…"
-        tunnelRunning -> "Интернет работает"
-        isStarting -> "Подключение…"
+        roomUp -> "Интернет работает"
+        tunnelRunning || isStarting -> "Подключение…"
         cooldownActive -> "Подождите…"
         else -> "Интернет выключен"
     }
     val hint = (when {
         autoPausedForWifi -> "Туннель включится сам, когда Wi-Fi пропадёт"
         tunnelStopping -> "Ещё пара секунд"
-        tunnelRunning -> if (serverPosition > 0) "Сервер $serverPosition" else "Нажмите «Выключить»"
+        roomUp -> if (serverPosition > 0) "Сервер $serverPosition" else "Нажмите «Выключить»"
+        tunnelRunning -> "Ищем сервер в комнате Saby…"
         isStarting -> "Обычно это занимает несколько секунд"
         cooldownActive -> "Маяк можно будет включить через пару секунд"
         else -> "Нажмите «Включить»"
@@ -738,7 +744,7 @@ internal fun MayakHome(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = if (tunnelRunning) "✓ $title" else title,
+                    text = if (roomUp) "✓ $title" else title,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = titleColor,

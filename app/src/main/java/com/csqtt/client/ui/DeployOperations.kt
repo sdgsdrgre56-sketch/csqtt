@@ -718,6 +718,32 @@ internal suspend fun performUpdateServer(
     }
 }
 
+/**
+ * «Скорость людям» на этом сервере: [mbps] = null — только узнать, 0 — без ограничения.
+ * Возвращает действующее значение (Мбит/с) или ошибку.
+ */
+internal suspend fun performPeopleLimit(
+    context: Context,
+    host: String, user: String, pass: String, port: Int,
+    privateKey: String = "",
+    keyPassphrase: String = "",
+    mbps: Int? = null,
+): Result<Int> = withContext(Dispatchers.IO) {
+    try {
+        val r = runBuhtaScript(
+            context, host, user, pass, port, privateKey, keyPassphrase,
+            "peoplelimit", mbps?.toString().orEmpty(), "", "", { _, _ -> }, 0.3f, "Скорость людям",
+        )
+        val v = Regex("\\[PEOPLE\\] ([0-9.]+)").find(r.output)?.groupValues?.get(1)?.toDoubleOrNull()
+            ?: return@withContext Result.failure(IOException(deployFailureMessage(r.exitStatus, r.output)))
+        Result.success(v.toInt())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(IOException(friendlyDeployError(e.message)))
+    }
+}
+
 internal suspend fun performUninstall(
     context: Context,
     host: String, user: String, pass: String, port: Int,

@@ -52,6 +52,9 @@ internal fun BuhtaAdminPeopleCard(settingsStore: SettingsStore) {
     var sendReport by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
     var updating by remember { mutableStateOf(false) }
+    var limitsOpen by remember { mutableStateOf(false) }
+    var limitsLoading by remember { mutableStateOf(false) }
+    var limitRows by remember { mutableStateOf(listOf<LimitRow>()) }
     var updateLines by remember { mutableStateOf(listOf<String>()) }
 
     AppSectionCard(
@@ -160,5 +163,94 @@ internal fun BuhtaAdminPeopleCard(settingsStore: SettingsStore) {
             },
         ) { Text(if (updating) "Обновляю серверы…" else "Обновить все серверы", fontWeight = FontWeight.Bold) }
         updateLines.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+
+        // «Скорость людям»: свой предел на каждого человека на каждом сервере (ставится по SSH).
+        Text(
+            "Скорость людям: предел на каждого человека, отдельно для каждого сервера. " +
+                "Меньше — меньше чужого трафика и расхода батареи у соседей по комнате. Людям ничего делать не нужно.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            enabled = !limitsLoading,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                limitsOpen = true
+                limitsLoading = true
+                limitRows = emptyList()
+                scope.launch {
+                    val rows = mutableListOf<LimitRow>()
+                    for (profile in 0 until com.csqtt.client.MayakConfig.ADMIN_SERVERS) {
+                        val s = settingsStore.deploySnapshotFor(profile)
+                        if (s.ip.isBlank() || s.sshLogin.isBlank()) continue
+                        if (s.sshPassword.isBlank() && s.sshPrivateKey.isBlank()) continue
+                        rows += LimitRow(profile, s.ip, status = "проверяю…")
+                        limitRows = rows.toList()
+                        val res = performPeopleLimit(
+                            context, s.ip, s.sshLogin, s.sshPassword, s.sshPort.toIntOrNull() ?: 22,
+                            privateKey = if (s.sshKeysMode) s.sshPrivateKey else "",
+                            keyPassphrase = if (s.sshKeysMode) s.sshKeyPassphrase else "",
+                        )
+                        rows[rows.lastIndex] = rows.last().copy(
+                            current = res.getOrNull(),
+                            status = res.exceptionOrNull()?.let { "✗ ${it.message}" } ?: "",
+                        )
+                        limitRows = rows.toList()
+                    }
+                    if (rows.isEmpty()) limitRows = listOf(LimitRow(-1, "", status = "Нет сохранённых серверов с SSH"))
+                    limitsLoading = false
+                }
+            },
+        ) { Text(if (limitsLoading) "Проверяю серверы…" else "Скорость людям по серверам", fontWeight = FontWeight.Bold) }
+        if (limitsOpen) {
+            limitRows.forEach { row ->
+                if (row.profile < 0) {
+                    Text(row.status, style = MaterialTheme.typography.bodySmall)
+                    return@forEach
+                }
+                Text(
+                    "Сервер ${row.profile + 1} (${row.ip}): " + when {
+                        row.status.isNotEmpty() -> row.status
+                        row.current == null -> "—"
+                        row.current == 0 -> "максимум"
+                        else -> "${row.current} Мбит/с"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (row.current != null || row.status.startsWith("✗") || row.status.startsWith("ставлю")) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(3, 5, 7, 10, 0).forEach { v ->
+                            androidx.compose.material3.FilterChip(
+                                selected = row.current == v,
+                                enabled = !row.status.startsWith("ставлю"),
+                                onClick = {
+                                    limitRows = limitRows.map { if (it.profile == row.profile) it.copy(status = "ставлю…") else it }
+                                    scope.launch {
+                                        val s = settingsStore.deploySnapshotFor(row.profile)
+                                        val res = performPeopleLimit(
+                                            context, s.ip, s.sshLogin, s.sshPassword, s.sshPort.toIntOrNull() ?: 22,
+                                            privateKey = if (s.sshKeysMode) s.sshPrivateKey else "",
+                                            keyPassphrase = if (s.sshKeysMode) s.sshKeyPassphrase else "",
+                                            mbps = v,
+                                        )
+                                        limitRows = limitRows.map {
+                                            if (it.profile != row.profile) it else it.copy(
+                                                current = res.getOrNull() ?: it.current,
+                                                status = res.exceptionOrNull()?.let { e -> "✗ ${e.message}" } ?: "",
+                                            )
+                                        }
+                                    }
+                                },
+                                label = { Text(if (v == 0) "Макс" else "$v") },
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
+
+/** Строка «Скорость людям»: сервер и его предел (Мбит/с, 0 — максимум, null — неизвестно). */
+private data class LimitRow(val profile: Int, val ip: String, val current: Int? = null, val status: String = "")

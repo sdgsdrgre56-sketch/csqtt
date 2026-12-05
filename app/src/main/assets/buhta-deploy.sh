@@ -156,6 +156,17 @@ UNITEOF
   fi
 }
 case "$ACTION" in
+peoplelimit)
+  # «Скорость людям»: предел на каждого человека, Мбит/с (0 — без ограничения). Сервер перечитывает за 5 с.
+  mkdir -p /etc/buhta
+  if [ -n "$ROOM" ]; then
+    case "$ROOM" in *[!0-9.]*) echo "[ERR] Неверное значение: $ROOM"; exit 1 ;; esac
+    printf '{"limit_mbps":%s}\n' "$ROOM" > /etc/buhta/people.json.tmp && mv /etc/buhta/people.json.tmp /etc/buhta/people.json
+  fi
+  cur=$(grep -o '[0-9.][0-9.]*' /etc/buhta/people.json 2>/dev/null | head -1)
+  echo "[PEOPLE] ${cur:-0}"
+  echo "CSQTT_DEPLOY_OK"
+  ;;
 install)
   echo "[LOG] Проверяю систему"
   need systemctl || { echo "[ERR] нужен systemd"; exit 1; }

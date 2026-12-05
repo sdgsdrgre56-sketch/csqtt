@@ -82,10 +82,12 @@ type SecServer struct {
 	tunWrite func([]byte)
 	start    time.Time
 	lastWarn int64
+	people   *peopleLimiter
 }
 
 func newSecServer(st *Store, t *Tunnel, tunWrite func([]byte)) *SecServer {
 	s := &SecServer{st: st, t: t, tunWrite: tunWrite, start: time.Now(), seen: map[string]*helloEntry{}}
+	s.people = newPeopleLimiter(st.dir)
 	s.rebuild()
 	st.onChange = s.rebuild
 	// Срок действия истекает по часам, а не по событию в хранилище: раз в 30 с
@@ -288,7 +290,9 @@ func (s *SecServer) fromTun(pkt []byte) {
 		return
 	}
 	if !s.secureMode() {
-		s.t.SendPacket(pkt)
+		if s.people.allow(pkt) {
+			s.t.SendPacket(pkt)
+		}
 		return
 	}
 	var dst [4]byte
@@ -298,7 +302,10 @@ func (s *SecServer) fromTun(pkt []byte) {
 	s.mu.RUnlock()
 	if lc == nil {
 		// адрес не принадлежит клиенту с ключом — это телефон без ключа: отдаём как есть
-		s.t.SendPacket(pkt)
+		// (не быстрее предела «скорость людям», если он задан)
+		if s.people.allow(pkt) {
+			s.t.SendPacket(pkt)
+		}
 		return
 	}
 	sess := lc.sess.Load()
