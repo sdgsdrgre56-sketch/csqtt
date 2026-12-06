@@ -849,6 +849,16 @@ class SettingsStore(context: Context) {
         return null
     }
 
+    /** Убирает комнату [room] (UUID) из ссылок сервера [profile] — её перенесли на другой сервер. */
+    internal suspend fun removeRoomFromProfile(profile: Int, room: String) {
+        dataStore.edit { prefs ->
+            val key = getProfileKey(VK_HASHES, profile)
+            val kept = (prefs[key] ?: "").split(Regex("[,\\n]+")).map { it.trim() }
+                .filter { it.isNotEmpty() && !it.contains(room, ignoreCase = true) }
+            prefs[key] = kept.joinToString("\n")
+        }
+    }
+
     internal suspend fun roomsOf(profile: Int): String =
         dataStore.data.map { prefs -> prefs[getProfileKey(VK_HASHES, profile)] ?: "" }.first()
 

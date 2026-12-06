@@ -291,6 +291,25 @@ setroom)
   fi
   echo "CSQTT_DEPLOY_OK"
   ;;
+droproom)
+  # Одна комната — один сервер: при деплое этой комнаты на ДРУГОЙ сервер убираем её отсюда.
+  [ -f /etc/buhta/panel.env ] || { echo "[DROP] none"; echo "CSQTT_DEPLOY_OK"; exit 0; }
+  . /etc/buhta/panel.env
+  case ",$BUHTA_ROOM," in *",$ROOM,"*) ;; *) echo "[DROP] none"; echo "CSQTT_DEPLOY_OK"; exit 0;; esac
+  REST=$(printf '%s' "$BUHTA_ROOM" | tr ',' '\n' | grep -v -x -F "$ROOM" | grep . | paste -sd, -)
+  ( umask 077; printf 'BUHTA_PANEL_USER=%s\nBUHTA_PANEL_PASS=%s\nBUHTA_ROOM=%s\n' "$BUHTA_PANEL_USER" "$BUHTA_PANEL_PASS" "$REST" > /etc/buhta/panel.env )
+  chmod 600 /etc/buhta/panel.env
+  if [ -z "$REST" ]; then
+    # других комнат нет — останавливаем Бухту на этом сервере (программа остаётся, «Деплой» запустит снова)
+    for u in $(systemctl list-units --all --no-legend --plain 'buhta*.service' 2>/dev/null | awk '{print $1}'); do
+      systemctl disable --now "$u" >/dev/null 2>&1
+    done
+  else
+    rebuild_services
+  fi
+  echo "[DROP] done"
+  echo "CSQTT_DEPLOY_OK"
+  ;;
 uninstall)
   for u in $(ls /etc/systemd/system 2>/dev/null | grep -E '^buhta-(link|keep)-[0-9]+\.service$'); do
     systemctl disable --now "$u" >/dev/null 2>&1; rm -f "/etc/systemd/system/$u"

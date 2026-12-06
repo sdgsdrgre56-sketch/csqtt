@@ -682,6 +682,8 @@ internal suspend fun performSetRoom(
         }
         if (oneCore) TunnelManager.addDeployWarningLog("На сервере 1 ядро — оставлена одна комната")
         settingsStore.saveParticipantTunnelSettings(save, targets.size)
+        onProgress(0.9f, "Проверяю, нет ли этой комнаты на других серверах...")
+        evictRoomsFromOtherServers(context, settingsStore, host, BuhtaRoom.parseAll(save).map { it.room })
         com.csqtt.client.MayakSyncAdmin.autoPublishBuhtaServers(context, settingsStore)
         if (targets.size > 1) TunnelManager.addDeploySuccessLog("Сервер запущен в ${targets.size} комнатах")
         TunnelManager.addDeploySuccessLog("Ссылка на комнату сохранена в приложении")
@@ -741,6 +743,46 @@ internal suspend fun performPeopleLimit(
         throw e
     } catch (e: Exception) {
         Result.failure(IOException(friendlyDeployError(e.message)))
+    }
+}
+
+/**
+ * Одна комната — один сервер: после деплоя комнат [rooms] на сервер [host] обходит ОСТАЛЬНЫЕ
+ * сохранённые серверы и, если какой-то из них тоже сидит в этой комнате, убирает её там
+ * (там Бухта для этой комнаты останавливается) и стирает ссылку у него в админке.
+ */
+internal suspend fun evictRoomsFromOtherServers(
+    context: Context,
+    settingsStore: SettingsStore,
+    host: String,
+    rooms: List<String>,
+) {
+    if (rooms.isEmpty()) return
+    val active = settingsStore.activeProfile.first()
+    for (p in 0 until com.csqtt.client.MayakConfig.ADMIN_SERVERS) {
+        if (p == active) continue
+        val s = settingsStore.deploySnapshotFor(p)
+        if (s.ip.isBlank() || s.ip == host || s.sshLogin.isBlank()) continue
+        if (s.sshPassword.isBlank() && s.sshPrivateKey.isBlank()) continue
+        for (room in rooms) {
+            try {
+                val r = runBuhtaScript(
+                    context, s.ip, s.sshLogin, s.sshPassword, s.sshPort.toIntOrNull() ?: 22,
+                    if (s.sshKeysMode) s.sshPrivateKey else "", if (s.sshKeysMode) s.sshKeyPassphrase else "",
+                    "droproom", room, "", "", { _, _ -> }, 0.9f, "Проверяю другие серверы",
+                )
+                if (r.output.contains("[DROP] done")) {
+                    settingsStore.removeRoomFromProfile(p, room)
+                    TunnelManager.addDeployWarningLog(
+                        "Сервер ${p + 1} (${s.ip}) тоже сидел в комнате ${room.take(8)} — убрал его оттуда",
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TunnelManager.addDeployWarningLog("Сервер ${p + 1} (${s.ip}) недоступен — не проверен на эту комнату")
+            }
+        }
     }
 }
 
