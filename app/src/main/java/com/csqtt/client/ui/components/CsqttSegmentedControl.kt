@@ -94,7 +94,7 @@ fun <T> CsqttSegmentedControl(
                     return@Surface
                 }
                 Row(
-                    modifier = Modifier.padding(horizontal = CsqttSpacing.Xs, vertical = 13.dp),
+                    modifier = Modifier.padding(horizontal = if (big) 3.dp else CsqttSpacing.Xs, vertical = 13.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

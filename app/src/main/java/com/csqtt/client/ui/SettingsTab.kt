@@ -611,7 +611,9 @@ internal fun SettingsTabContent(
                                     index to (if (up) com.csqtt.client.ui.components.ServerAnswersGreen else com.csqtt.client.ui.components.ServerDownRed)
                                 }
                             }.toMap(),
-                            perRow = if (MayakConfig.SIMPLE_UI) 4 else 5,
+                            // узкий экран (< 360 dp) — по 3 в ряд, чтобы двузначные номера не обрезались
+                            perRow = if (!MayakConfig.SIMPLE_UI) 5
+                                else if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 360) 4 else 3,
                             big = MayakConfig.SIMPLE_UI,
                             modifier = Modifier.padding(bottom = if (tunnelRunning) 4.dp else 12.dp),
                         )
