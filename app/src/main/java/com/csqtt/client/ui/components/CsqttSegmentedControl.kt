@@ -116,7 +116,7 @@ fun <T> CsqttSegmentedControl(
 /** A segment label; with [tv] its first word (the flag) sits on the screen of a small TV. */
 @Composable
 private fun SegmentLabel(label: String, tv: Boolean, color: androidx.compose.ui.graphics.Color, big: Boolean = false) {
-    val style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelMedium
+    val style = if (big) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium
     val split = label.indexOf(' ')
     if (!tv || split <= 0) {
         Text(text = label, style = style, maxLines = 1, color = color)
@@ -140,7 +140,7 @@ private fun TvFlag(flag: String, big: Boolean = false) {
                 .padding(horizontal = 2.dp, vertical = 0.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text = flag, fontSize = if (big) 18.sp else 11.sp, lineHeight = if (big) 21.sp else 13.sp, maxLines = 1)
+            Text(text = flag, fontSize = if (big) 15.sp else 11.sp, lineHeight = if (big) 18.sp else 13.sp, maxLines = 1)
         }
         androidx.compose.foundation.layout.Box(
             modifier = Modifier

@@ -72,7 +72,7 @@ fun ServerNumberPicker(
                 },
                 selected = selected,
                 onSelected = onSelected,
-                modifier = Modifier.height(if (big) 60.dp else if (pings.isEmpty()) 44.dp else 54.dp),
+                modifier = Modifier.height(if (big) 52.dp else if (pings.isEmpty()) 44.dp else 54.dp),
                 enabled = enabled,
                 // The colour already shows the chosen server; the check mark would not leave room for the flag.
                 showCheck = flags.isEmpty(),

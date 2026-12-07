@@ -611,7 +611,7 @@ internal fun SettingsTabContent(
                                     index to (if (up) com.csqtt.client.ui.components.ServerAnswersGreen else com.csqtt.client.ui.components.ServerDownRed)
                                 }
                             }.toMap(),
-                            perRow = if (MayakConfig.SIMPLE_UI) 3 else 5,
+                            perRow = if (MayakConfig.SIMPLE_UI) 4 else 5,
                             big = MayakConfig.SIMPLE_UI,
                             modifier = Modifier.padding(bottom = if (tunnelRunning) 4.dp else 12.dp),
                         )
