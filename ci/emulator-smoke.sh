@@ -60,7 +60,8 @@ shot 01-главная
 dismiss
 
 if has_text "Нужен код активации\|Пробный доступ"; then note "OK: на главной просят код активации"; else note "ОШИБКА: нет блока кода активации"; fail=1; fi
-if has_text "VK\|ВК\|хэш\|Хэш"; then note "ОШИБКА: на главной есть упоминание ВК/хэшей"; fail=1; else note "OK: на главной нет ВК"; fi
+# «ВК» отдельным словом (не «ВКЛЮЧИТЬ»)
+if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | grep -qE 'VK|(^|[^А-ЯЁа-яё])ВК([^А-ЯЁа-яё]|$)|хэш|Хэш'; then note "ОШИБКА: на главной есть упоминание ВК/хэшей"; fail=1; else note "OK: на главной нет ВК"; fi
 
 # неверный код
 xy=$(find_xy "XXXX-XXXX")
