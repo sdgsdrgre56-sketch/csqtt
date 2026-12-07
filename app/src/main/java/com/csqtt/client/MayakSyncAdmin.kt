@@ -164,6 +164,7 @@ internal object MayakSyncAdmin {
                 note = store.serverNote(index),
                 country = ServerFlags.manual(context, host).orEmpty(),
                 rooms = rooms,
+                limitMbps = store.peopleLimit(index),
             )
         }
         if (links.isEmpty()) throw SyncException("Нет серверов с адресом и комнатой Saby")

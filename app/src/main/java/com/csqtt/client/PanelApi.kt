@@ -350,7 +350,7 @@ internal class PanelApi(context: Context, private val server: PanelServer) {
         }
 
         /** A csqtt:// link in the same form the server panel produces. */
-        fun buildLink(host: String, peerPort: Int, password: String, expiresAt: Long = 0L, note: String = "", country: String = "", rooms: List<String> = emptyList()): String =
+        fun buildLink(host: String, peerPort: Int, password: String, expiresAt: Long = 0L, note: String = "", country: String = "", rooms: List<String> = emptyList(), limitMbps: Int? = null): String =
             "csqtt://connect?v=2&host=" + java.net.URLEncoder.encode(host, "UTF-8") +
                 "&peer=" + peerPort +
                 "&password=" + java.net.URLEncoder.encode(password, "UTF-8") +
@@ -361,6 +361,8 @@ internal class PanelApi(context: Context, private val server: PanelServer) {
                 // Mayak: the server's country when the admin set it by hand, so people see the right flag.
                 (if (country.length == 2) "&cc=" + country.uppercase() else "") +
                 // Бухта: комнаты Saby сервера; человек подключается через них.
-                (if (rooms.isNotEmpty()) "&rooms=" + rooms.joinToString(",") else "")
+                (if (rooms.isNotEmpty()) "&rooms=" + rooms.joinToString(",") else "") +
+                // Mayak: «скорость людям» сервера — человек видит её под выбором сервера.
+                (if (limitMbps != null && limitMbps >= 0) "&lim=$limitMbps" else "")
     }
 }

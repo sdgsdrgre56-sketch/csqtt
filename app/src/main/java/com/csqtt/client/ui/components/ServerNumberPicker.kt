@@ -57,6 +57,8 @@ fun ServerNumberPicker(
     numberColors: Map<Int, androidx.compose.ui.graphics.Color> = emptyMap(),
     // Mayak Admin: servers without ads — their flag is drawn inside a small TV.
     tvServers: Set<Int> = emptySet(),
+    // Маяк людям: крупные флаги и номера.
+    big: Boolean = false,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -70,13 +72,14 @@ fun ServerNumberPicker(
                 },
                 selected = selected,
                 onSelected = onSelected,
-                modifier = Modifier.height(if (pings.isEmpty()) 44.dp else 54.dp),
+                modifier = Modifier.height(if (big) 60.dp else if (pings.isEmpty()) 44.dp else 54.dp),
                 enabled = enabled,
                 // The colour already shows the chosen server; the check mark would not leave room for the flag.
                 showCheck = flags.isEmpty(),
                 subLabels = if (pings.isEmpty()) emptyMap() else row.associateWith { pings[it].orEmpty() },
                 labelColors = if (numberColors.isEmpty()) emptyMap() else row.mapNotNull { idx -> numberColors[idx]?.let { idx to it } }.toMap(),
                 tvFramed = row.filter { it in tvServers && flags[it].orEmpty().isNotEmpty() }.toSet(),
+                big = big,
             )
         }
     }

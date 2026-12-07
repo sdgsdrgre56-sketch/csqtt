@@ -102,6 +102,8 @@ class SettingsStore(context: Context) {
         private val DEPLOY_IP = stringPreferencesKey("deploy_ip")
         // Mayak Admin: a short note about a server for people ("YouTube без рекламы").
         private val SERVER_NOTE = stringPreferencesKey("mayak_server_note")
+        // «Скорость людям» сервера (Мбит/с, 0 — без ограничения); нет ключа — неизвестно.
+        private val PEOPLE_LIMIT = intPreferencesKey("mayak_people_limit")
         // Mayak Admin: extra tunnel ports of a server ("46001-46009" or "51234,52345"), redirected
         // to the main tunnel port on the server; workers are spread across them. "" = none.
         private val EXTRA_PEER_PORTS = stringPreferencesKey("mayak_extra_peer_ports")
@@ -865,6 +867,14 @@ class SettingsStore(context: Context) {
     /** Mayak Admin: the note people see while connected to server [profile]; "" when none. */
     internal suspend fun serverNote(profile: Int): String =
         dataStore.data.map { prefs -> prefs[getProfileKey(SERVER_NOTE, profile)] ?: "" }.first()
+
+    /** «Скорость людям» сервера [profile]: Мбит/с, 0 — без ограничения, null — неизвестно. */
+    internal suspend fun peopleLimit(profile: Int): Int? =
+        dataStore.data.map { prefs -> prefs[getProfileKey(PEOPLE_LIMIT, profile)] }.first()
+
+    internal suspend fun savePeopleLimit(profile: Int, mbps: Int) {
+        dataStore.edit { prefs -> prefs[getProfileKey(PEOPLE_LIMIT, profile)] = mbps }
+    }
 
     internal suspend fun saveServerNote(profile: Int, note: String) {
         dataStore.edit { prefs -> prefs[getProfileKey(SERVER_NOTE, profile)] = note.trim().take(60) }

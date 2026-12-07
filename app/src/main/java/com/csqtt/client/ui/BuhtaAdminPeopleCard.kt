@@ -191,6 +191,7 @@ internal fun BuhtaAdminPeopleCard(settingsStore: SettingsStore) {
                             privateKey = if (s.sshKeysMode) s.sshPrivateKey else "",
                             keyPassphrase = if (s.sshKeysMode) s.sshKeyPassphrase else "",
                         )
+                        res.getOrNull()?.let { settingsStore.savePeopleLimit(profile, it) }
                         rows[rows.lastIndex] = rows.last().copy(
                             current = res.getOrNull(),
                             status = res.exceptionOrNull()?.let { "✗ ${it.message}" } ?: "",
@@ -198,6 +199,7 @@ internal fun BuhtaAdminPeopleCard(settingsStore: SettingsStore) {
                         limitRows = rows.toList()
                     }
                     if (rows.isEmpty()) limitRows = listOf(LimitRow(-1, "", status = "Нет сохранённых серверов с SSH"))
+                    else com.csqtt.client.MayakSyncAdmin.autoPublishBuhtaServers(context, settingsStore)
                     limitsLoading = false
                 }
             },
@@ -234,6 +236,10 @@ internal fun BuhtaAdminPeopleCard(settingsStore: SettingsStore) {
                                             keyPassphrase = if (s.sshKeysMode) s.sshKeyPassphrase else "",
                                             mbps = v,
                                         )
+                                        res.getOrNull()?.let {
+                                            settingsStore.savePeopleLimit(row.profile, it)
+                                            com.csqtt.client.MayakSyncAdmin.autoPublishBuhtaServers(context, settingsStore)
+                                        }
                                         limitRows = limitRows.map {
                                             if (it.profile != row.profile) it else it.copy(
                                                 current = res.getOrNull() ?: it.current,

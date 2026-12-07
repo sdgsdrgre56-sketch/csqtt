@@ -16,6 +16,8 @@ data class CsqttLink(
     val country: String = "",
     // Бухта: комнаты Saby этого сервера (UUID), одна или две.
     val rooms: List<String> = emptyList(),
+    // Mayak: «скорость людям» сервера, Мбит/с (0 — без ограничения), null — неизвестно.
+    val limitMbps: Int? = null,
 )
 
 fun parseCsqttLink(raw: String): CsqttLink? {
@@ -58,7 +60,8 @@ private fun parseCsqttV2(uri: java.net.URI): CsqttLink? {
     val rooms = parameters["rooms"]?.let(::decodeQueryComponent).orEmpty()
         .split('+', ',', ' ').map { it.trim().lowercase() }
         .filter { BUHTA_ROOM_RE.matches(it) }.distinct().take(4)
-    return CsqttLink(host, port, password, hashes, expiresAt, note, country, rooms)
+    val limitMbps = parameters["lim"]?.let(::decodeQueryComponent)?.toIntOrNull()?.takeIf { it in 0..1000 }
+    return CsqttLink(host, port, password, hashes, expiresAt, note, country, rooms, limitMbps)
 }
 
 private fun parseRawQuery(rawQuery: String): Map<String, String>? {

@@ -611,8 +611,22 @@ internal fun SettingsTabContent(
                                     index to (if (up) com.csqtt.client.ui.components.ServerAnswersGreen else com.csqtt.client.ui.components.ServerDownRed)
                                 }
                             }.toMap(),
+                            perRow = if (MayakConfig.SIMPLE_UI) 4 else 5,
+                            big = MayakConfig.SIMPLE_UI,
                             modifier = Modifier.padding(bottom = if (tunnelRunning) 4.dp else 12.dp),
                         )
+                        // Маяк людям: скорость выбранного сервера (её ставит администратор).
+                        val selLimit = storedLinks.getOrNull(storedLinkIndex)?.let { parseCsqttLink(it)?.limitMbps }
+                        if (MayakConfig.SIMPLE_UI && selLimit != null) {
+                            Text(
+                                text = if (selLimit == 0) "Сервер ${storedLinkIndex + 1}: без ограничения скорости"
+                                else "Сервер ${storedLinkIndex + 1}: до $selLimit Мбит/с — для экономии батареи",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(bottom = 12.dp),
+                            )
+                        }
                         if (tunnelRunning) {
                             Text(
                                 text = "Сменить сервер можно при выключенном маяке",
