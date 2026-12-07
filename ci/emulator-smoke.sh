@@ -35,6 +35,8 @@ tap_text() {
 
 has_text() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q "$1"; }
 
+# Ширина как у обычного телефона (~390 dp): эмулятор 320 px при density 130.
+adb shell wm density 130 >/dev/null 2>&1 || true
 adb logcat -c
 note "установка"
 adb install -r -g "$APK" || { note "ОШИБКА установки"; exit 1; }
