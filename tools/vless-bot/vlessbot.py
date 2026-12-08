@@ -653,7 +653,13 @@ def reply(chat, text):
         params = dict(chat_id=chat, text=body[:4096], disable_web_page_preview="true", reply_markup=markup)
         if html:
             params["parse_mode"] = "HTML"
-        tg("sendMessage", **params)
+        try:
+            tg("sendMessage", **params)
+        except Exception as e:
+            # если Telegram не принял кнопки-ссылки — шлём с обычными кнопками, чтобы ответ точно дошёл
+            log("кнопки не приняты, шлю без них:", e)
+            params["reply_markup"] = MENU if markup is not KEYBOARD else KEYBOARD
+            tg("sendMessage", **params)
 
 
 def bot_loop():
