@@ -42,12 +42,13 @@ if [ -f "$ENVF" ]; then
   . "$ENVF"
   [ -n "$TOKEN" ] && sed -i "s|^BOT_TOKEN=.*|BOT_TOKEN=$TOKEN|" "$ENVF"
   # проверка ключей — раз в час
+  if grep -q '^MAX_ITEMS=' "$ENVF"; then sed -i 's|^MAX_ITEMS=.*|MAX_ITEMS=400|' "$ENVF"; fi
   if grep -q '^REFRESH_MIN=' "$ENVF"; then sed -i 's|^REFRESH_MIN=.*|REFRESH_MIN=60|' "$ENVF"; else echo 'REFRESH_MIN=60' >> "$ENVF"; fi
 else
   [ -n "$TOKEN" ] || { echo "[ERR] Укажите токен бота: ... | bash -s -- ТОКЕН"; exit 1; }
   IP=$(curl -4 -fsS -m 10 https://api.ipify.org || hostname -I | awk '{print $1}')
   SECRET=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')
-  ( umask 077; printf 'BOT_TOKEN=%s\nPUBLIC_URL=http://%s:%s\nPORT=%s\nSUB_SECRET=%s\nREFRESH_MIN=60\nMAX_ITEMS=120\n' \
+  ( umask 077; printf 'BOT_TOKEN=%s\nPUBLIC_URL=http://%s:%s\nPORT=%s\nSUB_SECRET=%s\nREFRESH_MIN=60\nMAX_ITEMS=400\n' \
       "$TOKEN" "$IP" "$PORT" "$PORT" "$SECRET" > "$ENVF" )
 fi
 

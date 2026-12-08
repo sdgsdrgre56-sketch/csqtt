@@ -7,10 +7,10 @@
   PORT=8088                порт подписки
   SUB_SECRET=...           секретная часть ссылки (создаётся при установке)
   REFRESH_MIN=60           как часто обновлять списки, минут
-  MAX_ITEMS=120            сколько серверов держать в подписке
+  MAX_ITEMS=400            сколько серверов держать в подписке
   EXTRA_SOURCES=url1,url2  свои источники (необязательно)
 """
-VERSION = "9"
+VERSION = "10"
 
 import base64
 import concurrent.futures as cf
@@ -114,7 +114,8 @@ PORT = int(env("PORT", "8088") or 8088)
 PUBLIC_URL = env("PUBLIC_URL").rstrip("/")
 SUB_SECRET = env("SUB_SECRET", "sub")
 REFRESH_MIN = max(5, int(env("REFRESH_MIN", "60") or 60))
-MAX_ITEMS = max(10, int(env("MAX_ITEMS", "120") or 120))
+MAX_ITEMS = max(10, int(env("MAX_ITEMS", "400") or 400))
+SPEED_MAX = 120  # скорость меряем у 120 лучших по пингу (трафик)
 STATE_DIR = env("STATE_DIR", "/var/lib/vlessbot")
 for extra in filter(None, (u.strip() for u in env("EXTRA_SOURCES").split(","))):
     SOURCES.append(("Свой", [extra]))
@@ -419,9 +420,13 @@ def refresh():
     top = alive[:MAX_ITEMS]
     speeds = None
     if mode == "real":
-        speeds = real_check([f for f, _ in top], fn=speed_probe, workers=4)
-        if speeds:
-            log(f"скорость измерена у {sum(1 for x in speeds if x)} из {len(top)}")
+        by_ping = sorted(range(len(top)), key=lambda k: top[k][1])[:SPEED_MAX]
+        got = real_check([top[k][0] for k in by_ping], fn=speed_probe, workers=4)
+        if got:
+            speeds = [None] * len(top)
+            for k, v in zip(by_ping, got):
+                speeds[k] = v
+            log(f"скорость измерена у {sum(1 for x in got if x)} из {len(by_ping)}")
     speeds = speeds or [None] * len(top)
     # внутри групп (сначала белые списки) — от самых быстрых к медленным, без скорости — в конец по пингу
     order = sorted(range(len(top)), key=lambda k: (0 if top[k][0][0] == "БС" else 1,
