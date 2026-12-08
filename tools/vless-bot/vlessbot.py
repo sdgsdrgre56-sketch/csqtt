@@ -10,7 +10,7 @@
   MAX_ITEMS=400            сколько серверов держать в подписке
   EXTRA_SOURCES=url1,url2  свои источники (необязательно)
 """
-VERSION = "10"
+VERSION = "11"
 
 import base64
 import concurrent.futures as cf
@@ -115,7 +115,7 @@ PUBLIC_URL = env("PUBLIC_URL").rstrip("/")
 SUB_SECRET = env("SUB_SECRET", "sub")
 REFRESH_MIN = max(5, int(env("REFRESH_MIN", "60") or 60))
 MAX_ITEMS = max(10, int(env("MAX_ITEMS", "400") or 400))
-SPEED_MAX = 120  # скорость меряем у 120 лучших по пингу (трафик)
+MIN_MBPS = float(env("MIN_MBPS", "0.5") or 0.5)  # медленнее — в подписку не берём
 STATE_DIR = env("STATE_DIR", "/var/lib/vlessbot")
 for extra in filter(None, (u.strip() for u in env("EXTRA_SOURCES").split(","))):
     SOURCES.append(("Свой", [extra]))
@@ -290,7 +290,7 @@ def probe(port, timeout=10.0):
 
 
 SPEED_URLS = [("cachefly.cachefly.net", "/1mb.test"), ("speedtest.tele2.net", "/1MB.zip")]
-SPEED_BYTES = 1_000_000
+SPEED_BYTES = 500_000
 
 
 def speed_probe(port, limit=12.0):
@@ -420,15 +420,15 @@ def refresh():
     top = alive[:MAX_ITEMS]
     speeds = None
     if mode == "real":
-        by_ping = sorted(range(len(top)), key=lambda k: top[k][1])[:SPEED_MAX]
-        got = real_check([top[k][0] for k in by_ping], fn=speed_probe, workers=4)
-        if got:
-            speeds = [None] * len(top)
-            for k, v in zip(by_ping, got):
-                speeds[k] = v
-            log(f"скорость измерена у {sum(1 for x in got if x)} из {len(by_ping)}")
+        speeds = real_check([f for f, _ in top], fn=speed_probe, workers=8)
+        if speeds:
+            fast = [k for k in range(len(top)) if (speeds[k] or 0) >= MIN_MBPS]
+            log(f"скорость: из {len(top)} рабочих не медленнее {MIN_MBPS:g} Мбит/с — {len(fast)}")
+            if fast:  # оставляем только достаточно быстрые
+                top = [top[k] for k in fast]
+                speeds = [speeds[k] for k in fast]
     speeds = speeds or [None] * len(top)
-    # внутри групп (сначала белые списки) — от самых быстрых к медленным, без скорости — в конец по пингу
+    # внутри групп (сначала белые списки) — от самых быстрых к медленным
     order = sorted(range(len(top)), key=lambda k: (0 if top[k][0][0] == "БС" else 1,
                                                     -(speeds[k] or 0), top[k][1]))
     items = []
@@ -439,7 +439,7 @@ def refresh():
                       "mbps": mbps, "wl": label == "БС"})
     with state_lock:
         if items:
-            state.update(items=items, updated=time.time(), checked=len(found), alive=len(alive), mode=mode)
+            state.update(items=items, updated=time.time(), checked=len(found), alive=len(items), mode=mode)
     save_state()
     log(f"обновлено: найдено {len(found)}, отвечают {len(alive)}, в подписке {len(items)}")
 
@@ -749,7 +749,7 @@ def reply(chat, text):
                 "🔑 Все ключи — все страны\n"
                 "📃 Сплошной список — все страны, по скорости\n\n"
                 "В названии ключа — пинг и скорость (Мбит/с), измеренные с сервера бота; у вас на телефоне будет ниже.\n\n"
-                "В подписке только проверенные ключи: через каждый открываются сайты и Telegram.\n"
+                f"В подписке только проверенные ключи: через каждый открываются сайты и Telegram, скорость не ниже {MIN_MBPS:g} Мбит/с.\n"
                 "⚠️ Это бесплатные чужие серверы: не вводите через них пароли от банков и госуслуг.")
         markup = json.dumps({"inline_keyboard": [[{"text": SIMPLE[k][0], "callback_data": k}] for k in SIMPLE]})
         html = False
