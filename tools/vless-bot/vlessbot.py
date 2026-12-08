@@ -10,7 +10,7 @@
   MAX_ITEMS=120            сколько серверов держать в подписке
   EXTRA_SOURCES=url1,url2  свои источники (необязательно)
 """
-VERSION = "4"
+VERSION = "6"
 
 import base64
 import concurrent.futures as cf
@@ -159,6 +159,169 @@ def tcp_ping(host, port, timeout=3.0):
         return None
 
 
+# ---------- Настоящая проверка через Xray: открывается ли интернет и Telegram ----------
+XRAY = env("XRAY", "/opt/vlessbot/xray")
+CHECK_BATCH = 80
+CHECK_BASE_PORT = 21000
+
+
+def xray_outbound(link, tag):
+    u = urllib.parse.urlsplit(link)
+    q = dict(urllib.parse.parse_qsl(u.query, keep_blank_values=True))
+    host, port = u.hostname, u.port or 443
+    user = {"id": urllib.parse.unquote(u.username or ""), "encryption": q.get("encryption") or "none"}
+    if q.get("flow"):
+        user["flow"] = q["flow"]
+    net = (q.get("type") or "tcp").lower()
+    if net == "splithttp":
+        net = "xhttp"
+    sec = (q.get("security") or "none").lower()
+    ss = {"network": net, "security": sec}
+    sni = q.get("sni") or q.get("host") or host
+    fp = q.get("fp") or "chrome"
+    if sec == "tls":
+        tls = {"serverName": sni, "fingerprint": fp,
+               "allowInsecure": q.get("allowInsecure") in ("1", "true") or q.get("insecure") in ("1", "true")}
+        if q.get("alpn"):
+            tls["alpn"] = [a for a in q["alpn"].split(",") if a]
+        ss["tlsSettings"] = tls
+    elif sec == "reality":
+        ss["realitySettings"] = {"serverName": q.get("sni", ""), "fingerprint": fp, "publicKey": q.get("pbk", ""),
+                                 "shortId": q.get("sid", ""), "spiderX": q.get("spx", "")}
+    elif sec != "none":
+        raise ValueError("security " + sec)
+    path, h = q.get("path") or "/", q.get("host") or ""
+    if net == "ws":
+        ss["wsSettings"] = {"path": path, "headers": {"Host": h} if h else {}}
+    elif net == "grpc":
+        ss["grpcSettings"] = {"serviceName": q.get("serviceName", ""), "multiMode": q.get("mode") == "multi"}
+    elif net == "httpupgrade":
+        ss["httpupgradeSettings"] = {"path": path, "host": h}
+    elif net == "xhttp":
+        x = {"path": path, "host": h, "mode": q.get("mode") or "auto"}
+        if q.get("extra"):
+            try:
+                x["extra"] = json.loads(q["extra"])
+            except Exception:
+                pass
+        ss["xhttpSettings"] = x
+    elif net in ("tcp", "raw"):
+        if q.get("headerType") == "http":
+            ss["tcpSettings"] = {"header": {"type": "http", "request": {
+                "path": [path], "headers": {"Host": [h]} if h else {}}}}
+    else:
+        raise ValueError("network " + net)
+    return {"tag": tag, "protocol": "vless",
+            "settings": {"vnext": [{"address": host, "port": port, "users": [user]}]},
+            "streamSettings": ss}
+
+
+def xray_config(outs):
+    inbounds, rules = [], []
+    for n, (port, ob) in enumerate(outs):
+        inbounds.append({"tag": f"in{n}", "listen": "127.0.0.1", "port": port, "protocol": "socks",
+                         "settings": {"udp": False}})
+        rules.append({"type": "field", "inboundTag": [f"in{n}"], "outboundTag": ob["tag"]})
+    return {"log": {"loglevel": "none"}, "inbounds": inbounds,
+            "outbounds": [ob for _, ob in outs] + [{"tag": "block", "protocol": "blackhole"}],
+            "routing": {"rules": rules}}
+
+
+def xray_ok(cfg_path):
+    import subprocess
+    try:
+        r = subprocess.run([XRAY, "run", "-test", "-c", cfg_path], capture_output=True, timeout=30)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def socks_open(port, host, dport, timeout):
+    s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+    s.settimeout(timeout)
+    s.sendall(b"\x05\x01\x00")
+    if s.recv(2) != b"\x05\x00":
+        raise OSError("socks auth")
+    hb = host.encode()
+    s.sendall(b"\x05\x01\x00\x03" + bytes([len(hb)]) + hb + dport.to_bytes(2, "big"))
+    rep = s.recv(10)
+    if len(rep) < 2 or rep[1] != 0:
+        raise OSError("socks connect")
+    return s
+
+
+def probe(port, timeout=10.0):
+    """Мс до ответа сайта через ключ, если открываются и интернет, и Telegram; иначе None."""
+    import ssl
+    try:
+        t = time.monotonic()
+        s = socks_open(port, "www.gstatic.com", 80, timeout)
+        s.sendall(b"GET /generate_204 HTTP/1.1\r\nHost: www.gstatic.com\r\nConnection: close\r\n\r\n")
+        head = s.recv(64)
+        s.close()
+        if b" 204" not in head:
+            return None
+        ms = (time.monotonic() - t) * 1000
+        s = socks_open(port, "api.telegram.org", 443, timeout)
+        ctx = ssl.create_default_context()
+        with ctx.wrap_socket(s, server_hostname="api.telegram.org") as tls:
+            tls.sendall(b"HEAD / HTTP/1.1\r\nHost: api.telegram.org\r\nConnection: close\r\n\r\n")
+            if not tls.recv(16).startswith(b"HTTP/"):
+                return None
+        return ms
+    except Exception:
+        return None
+
+
+def real_check(cands):
+    """cands: [(label, link, host, port)] -> список мс/None той же длины. None вместо списка — Xray нет."""
+    import subprocess
+    if not os.access(XRAY, os.X_OK):
+        return None
+    os.makedirs(STATE_DIR, exist_ok=True)
+    cfg = os.path.join(STATE_DIR, "check.json")
+    result = [None] * len(cands)
+    outs = []
+    for n, c in enumerate(cands):
+        try:
+            outs.append((n, xray_outbound(c[1], f"o{n}")))
+        except Exception:
+            pass
+    for b in range(0, len(outs), CHECK_BATCH):
+        batch = outs[b:b + CHECK_BATCH]
+        ported = [(CHECK_BASE_PORT + k, ob) for k, (_, ob) in enumerate(batch)]
+        with open(cfg, "w") as f:
+            json.dump(xray_config(ported), f)
+        if not xray_ok(cfg):
+            # где-то кривой ключ: проверяем по одному и выкидываем негодные
+            good = []
+            for k, (n, ob) in enumerate(batch):
+                with open(cfg, "w") as f:
+                    json.dump(xray_config([(CHECK_BASE_PORT, ob)]), f)
+                if xray_ok(cfg):
+                    good.append((n, ob))
+            batch = good
+            ported = [(CHECK_BASE_PORT + k, ob) for k, (_, ob) in enumerate(batch)]
+            with open(cfg, "w") as f:
+                json.dump(xray_config(ported), f)
+            if not batch:
+                continue
+        proc = subprocess.Popen([XRAY, "run", "-c", cfg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            time.sleep(2)
+            with cf.ThreadPoolExecutor(32) as pool:
+                res = list(pool.map(lambda pk: probe(pk[0]), ported))
+            for (n, _), ms in zip(batch, res):
+                result[n] = ms
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(10)
+            except Exception:
+                proc.kill()
+    return result
+
+
 def refresh():
     found, seen = [], set()
     for label, mirrors in SOURCES:
@@ -182,6 +345,17 @@ def refresh():
     with cf.ThreadPoolExecutor(64) as pool:
         pings = list(pool.map(lambda f: tcp_ping(f[2], f[3]), found))
     alive = [(f, ms) for f, ms in zip(found, pings) if ms is not None]
+    tcp_alive = len(alive)
+    real = real_check([f for f, _ in alive])
+    real_alive = [(f, ms) for (f, _), ms in zip(alive, real or []) if ms is not None]
+    if real is not None and (real_alive or tcp_alive < 20):
+        alive = real_alive
+        log(f"настоящая проверка: из {tcp_alive} открывают интернет и Telegram {len(alive)}")
+        mode = "real"
+    else:
+        if real is not None:
+            log("настоящая проверка не прошла ни у одного ключа — похоже, сломан Xray; оставляю простую проверку")
+        mode = "tcp"
     # Сначала белые списки, внутри — по пингу по возрастанию; затем остальные тоже по пингу.
     alive.sort(key=lambda x: (0 if x[0][0] == "БС" else 1, x[1]))
     items = []
@@ -190,7 +364,7 @@ def refresh():
         items.append({"link": rename(link, label, cc, ms), "cc": cc, "ms": round(ms), "wl": label == "БС"})
     with state_lock:
         if items:
-            state.update(items=items, updated=time.time(), checked=len(found), alive=len(alive))
+            state.update(items=items, updated=time.time(), checked=len(found), alive=len(alive), mode=mode)
     save_state()
     log(f"обновлено: найдено {len(found)}, отвечают {len(alive)}, в подписке {len(items)}")
 
@@ -232,6 +406,9 @@ def sub_url():
 class Sub(BaseHTTPRequestHandler):
     def do_GET(self):
         parts = self.path.split("?")[0].strip("/").split("/")
+        if len(parts) == 3 and parts[0] == SUB_SECRET and parts[1] in ("open", "k"):
+            self.open_page(parts[1], parts[2])
+            return
         if not parts or parts[0] != SUB_SECRET or len(parts) > 2:
             self.send_error(404)
             return
@@ -255,8 +432,58 @@ class Sub(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body.encode())
 
+    def open_page(self, kind, arg):
+        """Страница-переходник: Telegram пускает в кнопках только http(s), отсюда открываем Happ."""
+        if kind == "open":
+            target = sub_url() + ("" if arg == "all" else "/" + arg)
+            title = "Добавить подписку в Happ"
+        else:
+            with state_lock:
+                hit = [i["link"] for i in state["items"] if isinstance(i, dict) and key_id(i["link"]) == arg]
+            if not hit:
+                data = ("<meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                        "<h3>Список уже обновился — нажмите кнопку в боте ещё раз, там свежие ключи.</h3>").encode()
+                self.send_response(404)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            target, title = hit[0], "Добавить ключ в Happ"
+        deep = "happ://add/" + target
+        esc = lambda t: t.replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")
+        page = f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title>
+<style>body{{font-family:-apple-system,system-ui,sans-serif;max-width:480px;margin:40px auto;padding:0 18px;text-align:center}}
+a.b,button{{display:block;width:100%;box-sizing:border-box;padding:16px;margin:12px 0;border-radius:12px;border:0;
+font-size:18px;font-weight:600;text-decoration:none}}a.b{{background:#2f7cf6;color:#fff}}button{{background:#e9eef6;color:#123}}
+textarea{{width:100%;height:90px;font-size:12px;margin-top:8px}}p{{color:#555}}</style></head><body>
+<h2>{title}</h2>
+<a class="b" href="{esc(deep)}">Открыть в Happ</a>
+<button onclick="navigator.clipboard.writeText(document.getElementById('t').value).then(()=>this.textContent='Скопировано ✓')">Скопировать</button>
+<p>Если Happ не открылся — нажмите «Скопировать», затем в Happ «+» → «Вставить из буфера».</p>
+<textarea id="t" readonly>{esc(target)}</textarea>
+<script>setTimeout(function(){{location.href={json.dumps(deep)};}},300);</script>
+</body></html>"""
+        data = page.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def log_message(self, *a):
         pass
+
+
+def key_id(link):
+    import hashlib
+    return hashlib.sha1(link.encode()).hexdigest()[:10]
+
+
+def open_url(arg):
+    return f"{sub_url()}/open/{arg}"
 
 
 def tg(method, **params):
@@ -292,12 +519,37 @@ def answer_text():
             lines.append(f"{sub_url()}/{cc.lower()}")
     lines += [
         "",
-        f"Проверено {chk}, отвечают {alive}. Обновлено: {when}. Версия бота {VERSION}.",
-        "Пинг измерен с сервера бота; в Happ нажмите «Тест», чтобы увидеть ваш.",
+        f"Проверено {chk}, рабочих {alive}. Обновлено: {when}. Версия бота {VERSION}.",
+        ("✅ Каждый ключ проверен по-настоящему: через него открываются сайты и Telegram."
+         if state.get("mode") == "real" else "Проверено только соединение с сервером ключа."),
+        "Пинг — время ответа сайта через ключ с сервера бота; в Happ нажмите «Тест», чтобы увидеть ваш.",
         "",
         "⚠️ Это бесплатные чужие серверы: не вводите через них пароли от банков и госуслуг.",
     ]
     return "\n".join(lines)
+
+
+def start_menu():
+    return json.dumps({"inline_keyboard": [
+        [{"text": "➕ В Happ: все страны", "url": open_url("all")}],
+        [{"text": "➕ В Happ: белые списки", "url": open_url("bs")}],
+        [{"text": "🏳️ Ключи для белых списков", "callback_data": "BS"}],
+        [{"text": "🔑 Все ключи", "callback_data": "KEYS"}, {"text": "📃 Сплошной список", "callback_data": "LIST"}],
+    ]})
+
+
+def keys_menu(items):
+    rows, row = [], []
+    for n, i in enumerate(items, 1):
+        cc = i["cc"]
+        row.append({"text": f"{n} {flag(cc)} {i['ms']} мс", "url": f"{sub_url()}/k/{key_id(i['link'])}"})
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([{"text": "📋 Подписки", "callback_data": "SUBS"}])
+    return json.dumps({"inline_keyboard": rows})
 
 
 MENU = json.dumps({"inline_keyboard": [
@@ -332,10 +584,12 @@ def keys_text(want):
     else:
         head = "🔑 Все страны"
     items = sorted(items, key=lambda i: i["ms"])[:10]
+    keys_text.last = items
     if not items:
         return ["Пока нет рабочих ключей, попробуйте через несколько минут."]
     esc = lambda t: t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    chunks = [f"<b>{head}</b> — нажмите на ключ, он скопируется, затем в Happ «+» → «Вставить из буфера»."]
+    chunks = [f"<b>{head}</b> — кнопка с номером под списком сразу открывает ключ в Happ. "
+              "Или нажмите на ключ — он скопируется, затем в Happ «+» → «Вставить из буфера»."]
     for n, i in enumerate(items, 1):
         name = urllib.parse.unquote(i["link"].partition("#")[2])
         entry = f"{n}. {esc(name)}\n<code>{esc(i['link'])}</code>"
@@ -378,19 +632,24 @@ def reply(chat, text):
     want = text.strip().lstrip("/").split("@")[0].upper()
     if want == "SUBS":
         want = "START"
+    last_menu = MENU
     if "СПЛОШНОЙ" in want or want == "LIST":
         bodies, html = list_text(), True
     elif "БЕЛЫХ" in want or want == "BS":
         bodies, html = keys_text("BS"), True
+        last_menu = keys_menu(keys_text.last)
     elif "ВСЕ КЛЮЧИ" in want or want == "KEYS":
         bodies, html = keys_text(""), True
+        last_menu = keys_menu(keys_text.last)
     elif len(want) == 2 and want.isalpha() and want.isascii():
         bodies, html = keys_text(want), True
+        last_menu = keys_menu(keys_text.last)
     else:
+        last_menu = start_menu()
         bodies = [answer_text() + "\n\nКлючи vless:// — кнопками ниже, через «Меню» или командой страны, например /nl"]
         html = False
     for n, body in enumerate(bodies):
-        markup = MENU if (not html or n == len(bodies) - 1) else KEYBOARD
+        markup = last_menu if n == len(bodies) - 1 else KEYBOARD
         params = dict(chat_id=chat, text=body[:4096], disable_web_page_preview="true", reply_markup=markup)
         if html:
             params["parse_mode"] = "HTML"

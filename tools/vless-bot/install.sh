@@ -18,6 +18,24 @@ curl -fsSL -H "Accept: application/vnd.github.raw" \
   -o /opt/vlessbot/vlessbot.py || curl -fsSL "$RAW/vlessbot.py?t=$(date +%s)" -o /opt/vlessbot/vlessbot.py
 python3 -m py_compile /opt/vlessbot/vlessbot.py
 
+# Xray — чтобы проверять, что ключ правда открывает сайты и Telegram
+case "$(uname -m)" in
+  x86_64|amd64) XA=64 ;;
+  aarch64|arm64) XA=arm64-v8a ;;
+  armv7l) XA=arm32-v7a ;;
+  *) XA="" ;;
+esac
+if [ -n "$XA" ] && [ ! -x /opt/vlessbot/xray ]; then
+  if curl -fsSL -m 120 -o /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-$XA.zip" \
+     && python3 -c "import zipfile;zipfile.ZipFile('/tmp/xray.zip').extract('xray','/opt/vlessbot')"; then
+    chmod 755 /opt/vlessbot/xray
+    echo "[OK] Xray $(/opt/vlessbot/xray version | head -1 | awk '{print $2}') — ключи будут проверяться по-настоящему"
+  else
+    echo "[WARN] Xray не скачался — будет только простая проверка ключей"
+  fi
+  rm -f /tmp/xray.zip
+fi
+
 ENVF=/etc/vlessbot.env
 if [ -f "$ENVF" ]; then
   # shellcheck disable=SC1090
@@ -45,7 +63,7 @@ RestartSec=10
 DynamicUser=yes
 StateDirectory=vlessbot
 Environment=STATE_DIR=/var/lib/vlessbot
-MemoryMax=150M
+MemoryMax=400M
 
 [Install]
 WantedBy=multi-user.target
