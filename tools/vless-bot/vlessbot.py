@@ -10,6 +10,8 @@
   MAX_ITEMS=120            сколько серверов держать в подписке
   EXTRA_SOURCES=url1,url2  свои источники (необязательно)
 """
+VERSION = "3"
+
 import base64
 import concurrent.futures as cf
 import json
@@ -290,13 +292,25 @@ def answer_text():
             lines.append(f"{sub_url()}/{cc.lower()}")
     lines += [
         "",
-        f"Проверено {chk}, отвечают {alive}. Обновлено: {when}.",
+        f"Проверено {chk}, отвечают {alive}. Обновлено: {when}. Версия бота {VERSION}.",
         "Пинг измерен с сервера бота; в Happ нажмите «Тест», чтобы увидеть ваш.",
         "",
         "⚠️ Это бесплатные чужие серверы: не вводите через них пароли от банков и госуслуг.",
     ]
     return "\n".join(lines)
 
+
+MENU = json.dumps({"inline_keyboard": [
+    [{"text": "🏳️ Ключи для белых списков", "callback_data": "BS"}],
+    [{"text": "🔑 Все ключи", "callback_data": "KEYS"}],
+    [{"text": "📋 Подписки", "callback_data": "SUBS"}],
+]})
+
+COMMANDS = json.dumps([
+    {"command": "bs", "description": "🏳️ Ключи VLESS для белых списков"},
+    {"command": "keys", "description": "🔑 Все ключи VLESS"},
+    {"command": "start", "description": "📋 Подписки для Happ"},
+], ensure_ascii=False)
 
 KEYBOARD = json.dumps({
     "keyboard": [[{"text": "🏳️ Ключи для белых списков"}, {"text": "🔑 Все ключи"}],
@@ -332,6 +346,8 @@ def keys_text(want):
 
 def reply(chat, text):
     want = text.strip().lstrip("/").split("@")[0].upper()
+    if want == "SUBS":
+        want = "START"
     if "БЕЛЫХ" in want or want == "BS":
         bodies, html = keys_text("BS"), True
     elif "ВСЕ КЛЮЧИ" in want or want == "KEYS":
@@ -339,10 +355,11 @@ def reply(chat, text):
     elif len(want) == 2 and want.isalpha() and want.isascii():
         bodies, html = keys_text(want), True
     else:
-        bodies = [answer_text() + "\n\nКлючи vless:// по одному — кнопки внизу или команда страны, например /nl"]
+        bodies = [answer_text() + "\n\nКлючи vless:// — кнопками ниже, через «Меню» или командой страны, например /nl"]
         html = False
-    for body in bodies:
-        params = dict(chat_id=chat, text=body[:4096], disable_web_page_preview="true", reply_markup=KEYBOARD)
+    for n, body in enumerate(bodies):
+        markup = MENU if (not html or n == len(bodies) - 1) else KEYBOARD
+        params = dict(chat_id=chat, text=body[:4096], disable_web_page_preview="true", reply_markup=markup)
         if html:
             params["parse_mode"] = "HTML"
         tg("sendMessage", **params)
@@ -350,11 +367,26 @@ def reply(chat, text):
 
 def bot_loop():
     offset, last = 0, {}
+    try:
+        tg("setMyCommands", commands=COMMANDS)
+        tg("setChatMenuButton", menu_button=json.dumps({"type": "commands"}))
+    except Exception as e:
+        log("меню не установилось:", e)
     while True:
         try:
             res = tg("getUpdates", offset=offset, timeout=30)
             for upd in res.get("result", []):
                 offset = upd["update_id"] + 1
+                cb = upd.get("callback_query")
+                if cb:
+                    try:
+                        tg("answerCallbackQuery", callback_query_id=cb["id"])
+                        chat = ((cb.get("message") or {}).get("chat") or {}).get("id")
+                        if chat:
+                            reply(chat, cb.get("data") or "")
+                    except Exception as e:
+                        log("не ответил на кнопку:", e)
+                    continue
                 msg = upd.get("message") or {}
                 chat = (msg.get("chat") or {}).get("id")
                 if not chat:

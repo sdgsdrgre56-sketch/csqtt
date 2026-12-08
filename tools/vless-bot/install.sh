@@ -12,7 +12,10 @@ RAW="https://raw.githubusercontent.com/sdgsdrgre56-sketch/csqtt/mayak-admin-buht
 command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; }
 
 mkdir -p /opt/vlessbot
-curl -fsSL "$RAW/vlessbot.py" -o /opt/vlessbot/vlessbot.py
+# Свежая версия без кеша GitHub (raw-ссылки кешируются до 5 минут)
+curl -fsSL -H "Accept: application/vnd.github.raw" \
+  "https://api.github.com/repos/sdgsdrgre56-sketch/csqtt/contents/tools/vless-bot/vlessbot.py?ref=mayak-admin-buhta" \
+  -o /opt/vlessbot/vlessbot.py || curl -fsSL "$RAW/vlessbot.py?t=$(date +%s)" -o /opt/vlessbot/vlessbot.py
 python3 -m py_compile /opt/vlessbot/vlessbot.py
 
 ENVF=/etc/vlessbot.env
@@ -57,7 +60,7 @@ systemctl enable --now vlessbot >/dev/null
 systemctl restart vlessbot
 sleep 5
 if systemctl is-active -q vlessbot; then
-  echo "[OK] Бот запущен. Подписка: $PUBLIC_URL/$SUB_SECRET"
+  echo "[OK] Бот запущен, версия $(grep -m1 '^VERSION' /opt/vlessbot/vlessbot.py | cut -d'"' -f2). Подписка: $PUBLIC_URL/$SUB_SECRET"
   if curl -fsS -m 10 "https://api.telegram.org/bot$BOT_TOKEN/getMe" >/dev/null; then
     echo "[OK] Telegram отвечает — напишите боту /start"
   else
