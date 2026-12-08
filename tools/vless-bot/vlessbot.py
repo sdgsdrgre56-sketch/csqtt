@@ -6,7 +6,7 @@
   PUBLIC_URL=http://IP:8088  адрес, по которому Happ будет забирать подписку
   PORT=8088                порт подписки
   SUB_SECRET=...           секретная часть ссылки (создаётся при установке)
-  REFRESH_MIN=30           как часто обновлять списки, минут
+  REFRESH_MIN=60           как часто обновлять списки, минут
   MAX_ITEMS=120            сколько серверов держать в подписке
   EXTRA_SOURCES=url1,url2  свои источники (необязательно)
 """
@@ -113,7 +113,7 @@ BOT_TOKEN = env("BOT_TOKEN")
 PORT = int(env("PORT", "8088") or 8088)
 PUBLIC_URL = env("PUBLIC_URL").rstrip("/")
 SUB_SECRET = env("SUB_SECRET", "sub")
-REFRESH_MIN = max(5, int(env("REFRESH_MIN", "30") or 30))
+REFRESH_MIN = max(5, int(env("REFRESH_MIN", "60") or 60))
 MAX_ITEMS = max(10, int(env("MAX_ITEMS", "120") or 120))
 STATE_DIR = env("STATE_DIR", "/var/lib/vlessbot")
 for extra in filter(None, (u.strip() for u in env("EXTRA_SOURCES").split(","))):
