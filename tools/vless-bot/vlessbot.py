@@ -52,6 +52,10 @@ COUNTRY_RU = {
     "UA": "Украина", "BY": "Беларусь", "AM": "Армения", "GE": "Грузия", "RO": "Румыния", "BG": "Болгария",
     "HU": "Венгрия", "MD": "Молдова", "RS": "Сербия", "NO": "Норвегия", "DK": "Дания", "IE": "Ирландия",
     "KR": "Корея", "HK": "Гонконг", "IN": "Индия", "IL": "Израиль", "BR": "Бразилия", "UZ": "Узбекистан",
+    "GR": "Греция", "PT": "Португалия", "BE": "Бельгия", "LU": "Люксембург", "SK": "Словакия", "SI": "Словения",
+    "HR": "Хорватия", "CY": "Кипр", "IS": "Исландия", "AZ": "Азербайджан", "KG": "Киргизия", "TW": "Тайвань",
+    "VN": "Вьетнам", "TH": "Таиланд", "ID": "Индонезия", "MY": "Малайзия", "AU": "Австралия", "MX": "Мексика",
+    "AR": "Аргентина", "CL": "Чили", "ZA": "ЮАР", "IR": "Иран", "SA": "Саудовская Аравия", "CN": "Китай",
 }
 
 
@@ -294,6 +298,56 @@ def answer_text():
     return "\n".join(lines)
 
 
+KEYBOARD = json.dumps({
+    "keyboard": [[{"text": "🏳️ Ключи для белых списков"}, {"text": "🔑 Все ключи"}],
+                 [{"text": "📋 Подписки"}]],
+    "resize_keyboard": True,
+})
+
+
+def keys_text(want):
+    """Топ-10 ключей vless:// по пингу: want = 'BS' | '' (все) | код страны."""
+    with state_lock:
+        items = [i for i in state["items"] if isinstance(i, dict)]
+    if want == "BS":
+        items, head = [i for i in items if i["wl"]], "🏳️ Ключи для белых списков"
+    elif want:
+        items, head = [i for i in items if i["cc"] == want], f"{flag(want)} {COUNTRY_RU.get(want, want)}"
+    else:
+        head = "🔑 Все страны"
+    items = sorted(items, key=lambda i: i["ms"])[:10]
+    if not items:
+        return ["Пока нет рабочих ключей, попробуйте через несколько минут."]
+    esc = lambda t: t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    chunks = [f"<b>{head}</b> — нажмите на ключ, он скопируется, затем в Happ «+» → «Вставить из буфера»."]
+    for n, i in enumerate(items, 1):
+        name = urllib.parse.unquote(i["link"].partition("#")[2])
+        entry = f"{n}. {esc(name)}\n<code>{esc(i['link'])}</code>"
+        if len(chunks[-1]) + len(entry) + 2 > 3900:  # лимит сообщения Telegram — 4096
+            chunks.append(entry)
+        else:
+            chunks[-1] += "\n\n" + entry
+    return chunks
+
+
+def reply(chat, text):
+    want = text.strip().lstrip("/").split("@")[0].upper()
+    if "БЕЛЫХ" in want or want == "BS":
+        bodies, html = keys_text("BS"), True
+    elif "ВСЕ КЛЮЧИ" in want or want == "KEYS":
+        bodies, html = keys_text(""), True
+    elif len(want) == 2 and want.isalpha() and want.isascii():
+        bodies, html = keys_text(want), True
+    else:
+        bodies = [answer_text() + "\n\nКлючи vless:// по одному — кнопки внизу или команда страны, например /nl"]
+        html = False
+    for body in bodies:
+        params = dict(chat_id=chat, text=body[:4096], disable_web_page_preview="true", reply_markup=KEYBOARD)
+        if html:
+            params["parse_mode"] = "HTML"
+        tg("sendMessage", **params)
+
+
 def bot_loop():
     offset, last = 0, {}
     while True:
@@ -306,10 +360,13 @@ def bot_loop():
                 if not chat:
                     continue
                 now = time.time()
-                if now - last.get(chat, 0) < 3:  # не чаще раза в 3 секунды на человека
+                if now - last.get(chat, 0) < 2:  # не чаще раза в 2 секунды на человека
                     continue
                 last[chat] = now
-                tg("sendMessage", chat_id=chat, text=answer_text(), disable_web_page_preview="true")
+                try:
+                    reply(chat, msg.get("text") or "")
+                except Exception as e:
+                    log("не ответил:", e)
         except Exception as e:
             log("Telegram недоступен:", e)
             time.sleep(10)
