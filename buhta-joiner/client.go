@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"flag"
 	"log"
 	"net"
@@ -107,15 +108,38 @@ func runClient(t *Tunnel) {
 		os.Exit(2)
 	}
 	var peer atomic.Value // *net.UDPAddr
+	if *clientKey != "" {
+		t.OnPacket = func(pkt []byte) {
+			if p, ok := peer.Load().(*net.UDPAddr); ok {
+				conn.WriteToUDP(pkt, p)
+			}
+		}
+		runClientSecure(t, conn, &peer)
+		return
+	}
+	// Без ключа комната общая: сюда приходят пакеты ВСЕХ телефонов. Чужие выбрасываем сразу,
+	// не гоняя через приложение и систему (меньше работы процессору и нагрева). Свой адрес узнаём
+	// по своим же исходящим пакетам; пока не узнали — пропускаем всё, как раньше.
+	var ownIP atomic.Uint32
+	var dropped atomic.Uint64
 	t.OnPacket = func(pkt []byte) {
+		if own := ownIP.Load(); own != 0 && len(pkt) >= 20 && pkt[0]>>4 == 4 &&
+			binary.BigEndian.Uint32(pkt[16:20]) != own {
+			dropped.Add(1)
+			return
+		}
 		if p, ok := peer.Load().(*net.UDPAddr); ok {
 			conn.WriteToUDP(pkt, p)
 		}
 	}
-	if *clientKey != "" {
-		runClientSecure(t, conn, &peer)
-		return
-	}
+	go func() {
+		for {
+			time.Sleep(60 * time.Second)
+			if n := dropped.Swap(0); n > 0 {
+				log.Printf("[filter] чужих пакетов отброшено за минуту: %d", n)
+			}
+		}
+	}()
 	log.Printf("[status] connected")
 	buf := make([]byte, 4096)
 	for {
@@ -126,6 +150,9 @@ func runClient(t *Tunnel) {
 		peer.Store(from)
 		if n >= len(KeepMagic) && bytes.Equal(buf[:len(KeepMagic)], KeepMagic) {
 			continue // приманка от концентратора: только запоминаем адрес, в Saby не шлём
+		}
+		if n >= 20 && buf[0]>>4 == 4 && buf[12] == 10 && buf[13] == 77 {
+			ownIP.Store(binary.BigEndian.Uint32(buf[12:16]))
 		}
 		t.SendPacket(append([]byte(nil), buf[:n]...))
 	}
