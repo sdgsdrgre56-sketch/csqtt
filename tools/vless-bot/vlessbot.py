@@ -10,7 +10,7 @@
   MAX_ITEMS=120            сколько серверов держать в подписке
   EXTRA_SOURCES=url1,url2  свои источники (необязательно)
 """
-VERSION = "8"
+VERSION = "9"
 
 import base64
 import concurrent.futures as cf
@@ -156,9 +156,12 @@ def parse(link):
         return None
 
 
-def rename(link, label, cc, ms):
+def rename(link, label, cc, ms, mbps=None):
     country = COUNTRY_RU.get(cc, cc) if cc else "CDN"
-    name = f"{flag(cc)} {country} · {round(ms)} мс" + (" · БС" if label == "БС" else "")
+    name = f"{flag(cc)} {country} · {round(ms)} мс"
+    if mbps:
+        name += f" · {mbps:g} Мбит/с"
+    name += " · БС" if label == "БС" else ""
     return link.partition("#")[0] + "#" + urllib.parse.quote(name)
 
 
@@ -285,8 +288,43 @@ def probe(port, timeout=10.0):
         return None
 
 
-def real_check(cands):
-    """cands: [(label, link, host, port)] -> список мс/None той же длины. None вместо списка — Xray нет."""
+SPEED_URLS = [("cachefly.cachefly.net", "/1mb.test"), ("speedtest.tele2.net", "/1MB.zip")]
+SPEED_BYTES = 1_000_000
+
+
+def speed_probe(port, limit=12.0):
+    """Мбит/с при скачивании ~1 МБ через ключ (если не успел за limit — по тому, что успел)."""
+    for host, path in SPEED_URLS:
+        try:
+            s = socks_open(port, host, 80, 10)
+            s.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
+            t0, got, head = time.monotonic(), 0, b""
+            s.settimeout(5)
+            while True:
+                if time.monotonic() - t0 > limit:
+                    break
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                if not head:
+                    head = chunk[:12]
+                    if b" 200" not in head:
+                        raise OSError("bad status")
+                got += len(chunk)
+                if got >= SPEED_BYTES:
+                    break
+            s.close()
+            dt = time.monotonic() - t0
+            if got > 100_000 and dt > 0:
+                return round(got * 8 / dt / 1_000_000, 1)
+        except Exception:
+            continue
+    return None
+
+
+def real_check(cands, fn=None, workers=32):
+    """cands: [(label, link, host, port)] -> список fn(port)/None той же длины. None вместо списка — Xray нет."""
+    fn = fn or probe
     import subprocess
     if not os.access(XRAY, os.X_OK):
         return None
@@ -321,8 +359,8 @@ def real_check(cands):
         proc = subprocess.Popen([XRAY, "run", "-c", cfg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             time.sleep(2)
-            with cf.ThreadPoolExecutor(32) as pool:
-                res = list(pool.map(lambda pk: probe(pk[0]), ported))
+            with cf.ThreadPoolExecutor(workers) as pool:
+                res = list(pool.map(lambda pk: fn(pk[0]), ported))
             for (n, _), ms in zip(batch, res):
                 result[n] = ms
         finally:
@@ -378,10 +416,22 @@ def refresh():
         mode = "tcp"
     # Сначала белые списки, внутри — по пингу по возрастанию; затем остальные тоже по пингу.
     alive.sort(key=lambda x: (0 if x[0][0] == "БС" else 1, x[1]))
+    top = alive[:MAX_ITEMS]
+    speeds = None
+    if mode == "real":
+        speeds = real_check([f for f, _ in top], fn=speed_probe, workers=4)
+        if speeds:
+            log(f"скорость измерена у {sum(1 for x in speeds if x)} из {len(top)}")
+    speeds = speeds or [None] * len(top)
+    # внутри групп (сначала белые списки) — от самых быстрых к медленным, без скорости — в конец по пингу
+    order = sorted(range(len(top)), key=lambda k: (0 if top[k][0][0] == "БС" else 1,
+                                                    -(speeds[k] or 0), top[k][1]))
     items = []
-    for (label, link, _, _), ms in alive[:MAX_ITEMS]:
-        cc = country_of(link)
-        items.append({"link": rename(link, label, cc, ms), "cc": cc, "ms": round(ms), "wl": label == "БС"})
+    for k in order:
+        (label, link, _, _), ms = top[k]
+        cc, mbps = country_of(link), speeds[k]
+        items.append({"link": rename(link, label, cc, ms, mbps), "cc": cc, "ms": round(ms),
+                      "mbps": mbps, "wl": label == "БС"})
     with state_lock:
         if items:
             state.update(items=items, updated=time.time(), checked=len(found), alive=len(alive), mode=mode)
@@ -438,7 +488,8 @@ class Sub(BaseHTTPRequestHandler):
         if want == "BS":
             items, title = [i for i in items if i["wl"]], "VLESS · белые списки"
         elif want == "LIST":
-            items, title = sorted(items, key=lambda i: i["ms"]), "VLESS · сплошной список по пингу"
+            items = sorted(items, key=lambda i: (-(i.get("mbps") or 0), i["ms"]))
+            title = "VLESS · сплошной список по скорости"
         elif want:
             items = [i for i in items if i["cc"] == want]
             title = f"VLESS · {flag(want)} {COUNTRY_RU.get(want, want)}"
@@ -584,7 +635,7 @@ MENU = json.dumps({"inline_keyboard": [
 COMMANDS = json.dumps([
     {"command": "bs", "description": "🏳️ Белые списки — ссылка для Happ"},
     {"command": "keys", "description": "🔑 Все ключи — ссылка для Happ"},
-    {"command": "list", "description": "📃 Сплошной список по пингу — ссылка для Happ"},
+    {"command": "list", "description": "📃 Сплошной список по скорости — ссылка для Happ"},
 ], ensure_ascii=False)
 
 KEYBOARD = json.dumps({
@@ -650,8 +701,8 @@ def list_text():
 
 SIMPLE = {
     "BS": ("🏳️ Белые списки", "bs", "для мобильного интернета, когда работают только белые списки"),
-    "KEYS": ("🔑 Все ключи", "all", "все страны: сначала ключи для белых списков, потом остальные"),
-    "LIST": ("📃 Сплошной список", "list", "все страны вперемешку, от самого быстрого к медленному"),
+    "KEYS": ("🔑 Все ключи", "all", "все страны: сначала ключи для белых списков, потом остальные, внутри — по скорости"),
+    "LIST": ("📃 Сплошной список", "list", "все страны вперемешку, от самого быстрого по скорости к медленному"),
 }
 
 
@@ -691,7 +742,8 @@ def reply(chat, text):
         body = ("Выберите, что добавить в Happ — каждая кнопка даёт одну ссылку-подписку:\n\n"
                 "🏳️ Белые списки — для мобильного при ограничениях\n"
                 "🔑 Все ключи — все страны\n"
-                "📃 Сплошной список — все страны, по пингу\n\n"
+                "📃 Сплошной список — все страны, по скорости\n\n"
+                "В названии ключа — пинг и скорость (Мбит/с), измеренные с сервера бота; у вас на телефоне будет ниже.\n\n"
                 "В подписке только проверенные ключи: через каждый открываются сайты и Telegram.\n"
                 "⚠️ Это бесплатные чужие серверы: не вводите через них пароли от банков и госуслуг.")
         markup = json.dumps({"inline_keyboard": [[{"text": SIMPLE[k][0], "callback_data": k}] for k in SIMPLE]})
