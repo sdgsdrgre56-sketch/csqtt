@@ -7,7 +7,7 @@ name: Mayak People Buhta (build + test)
 on:
   push:
     branches: [mayak-admin-buhta]
-    paths-ignore: [.github/workflows/buhta-room-check.yml, ci/room-check/**]
+    paths-ignore: [.github/workflows/buhta-room-check.yml, ci/room-check/**, tools/vless-bot/**]
   workflow_dispatch:
     inputs:
       publish:
