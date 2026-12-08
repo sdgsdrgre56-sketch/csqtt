@@ -17,6 +17,10 @@ curl -fsSL -H "Accept: application/vnd.github.raw" \
   "https://api.github.com/repos/sdgsdrgre56-sketch/csqtt/contents/tools/vless-bot/vlessbot.py?ref=mayak-admin-buhta" \
   -o /opt/vlessbot/vlessbot.py || curl -fsSL "$RAW/vlessbot.py?t=$(date +%s)" -o /opt/vlessbot/vlessbot.py
 python3 -m py_compile /opt/vlessbot/vlessbot.py
+curl -fsSL -H "Accept: application/vnd.github.raw" \
+  "https://api.github.com/repos/sdgsdrgre56-sketch/csqtt/contents/tools/vless-bot/extra_keys.txt?ref=mayak-admin-buhta" \
+  -o /opt/vlessbot/extra_keys.txt || true
+chmod 644 /opt/vlessbot/extra_keys.txt 2>/dev/null || true
 
 # Xray — чтобы проверять, что ключ правда открывает сайты и Telegram
 case "$(uname -m)" in

@@ -10,7 +10,7 @@
   MAX_ITEMS=400            сколько серверов держать в подписке
   EXTRA_SOURCES=url1,url2  свои источники (необязательно)
 """
-VERSION = "13"
+VERSION = "14"
 
 import base64
 import concurrent.futures as cf
@@ -51,6 +51,21 @@ SOURCES = [
     ("Обычный:400", [
         "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Splitted-By-Protocol/vless.txt",
     ]),
+    # Списки, присланные владельцем. AUTO — БС или обычный по пометке в названии ключа ([WL]/[BL], «БС»…)
+    ("БС", ["https://raw.githubusercontent.com/LimeHi/LimeVPN/refs/heads/main/whitelist.txt"]),
+    ("AUTO", ["https://hub.mos.ru/akelladejavu/bunker/-/raw/main/BLWL_MIX.txt"]),
+    ("AUTO", ["https://pozor.bond/sub/9xlxh5mfz5"]),
+    ("AUTO", ["https://raw.githubusercontent.com/Diversan313/apex-parser/main/subs/main/alive_full.txt"]),
+    ("AUTO", ["https://raw.githubusercontent.com/Diversan313/apex-parser/main/subs/other/countries/IN/alive_plain_IN.txt"]),
+    ("AUTO", ["https://raw.githubusercontent.com/Ilyacom4ik/free-v2ray-2026/refs/heads/main/subscriptions/FreeCFGHub1.txt"]),
+    ("AUTO", ["https://raw.githubusercontent.com/GooseDev72/netherite-parser/refs/heads/main/sub/default"]),
+    ("AUTO", ["https://gist.githubusercontent.com/SlavaKat/2d75a18830db8315ee79d58f5ee62e30/raw/"]),
+    ("AUTO", ["https://gist.githubusercontent.com/Diman331/8c868070c0b5a5ec0c7d94507717b67b/raw/subscription.txt"]),
+    ("AUTO", ["https://mirror.gidroksi.fun/sub/57586c7c"]),
+    ("AUTO", ["https://raw.githubusercontent.com/gooseteam-hackers/GooseVPN/refs/heads/main/configs/balanced.txt"]),
+    ("AUTO", ["https://dds.yandexdns-api-service.help/sub/GK73WT9SZK/"]),
+    ("AUTO", ["https://vpnkeys.me/sub/for-russia"]),
+    ("AUTO", ["file:///opt/vlessbot/extra_keys.txt"]),
     # tiagorrg.github.io/vless-checker: JSON по странам, w_* — белые списки
     ("JSON", [
         "https://tiagorrg.github.io/vless-checker/keys.json",
@@ -129,9 +144,17 @@ def log(*a):
 
 
 def http_get(url, timeout=25, data=None):
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": "vlessbot/1.0"})
+    if url.startswith("file://"):
+        with open(url[7:], "rb") as f:
+            return f.read()
+    # панели подписок (Remnawave/Marzban) отдают список ключей клиентам вроде v2rayNG
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": "v2rayNG/1.9.0"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
+
+
+import re
+WL_MARK = re.compile(r"\bWL\b|\[WL|БС|БЕЛ|WHITE|LTE")
 
 
 def decode_list(raw):
@@ -142,7 +165,7 @@ def decode_list(raw):
             text = base64.b64decode(text + pad).decode("utf-8", "replace")
         except Exception:
             return []
-    return [l.strip() for l in text.splitlines() if l.strip().startswith("vless://")]
+    return re.findall(r"vless://[^\s\"'<>]+", text)
 
 
 def parse(link):
@@ -389,6 +412,8 @@ def refresh():
                 log("источник недоступен:", url, e)
                 continue
             for lab, link in pairs:
+                if lab == "AUTO":
+                    lab = "БС" if WL_MARK.search(urllib.parse.unquote(link.partition("#")[2]).upper()) else "Обычный"
                 p = parse(link)
                 if p and p[2] not in seen:
                     seen.add(p[2])
@@ -402,9 +427,9 @@ def refresh():
         pings = list(pool.map(lambda f: tcp_ping(f[2], f[3]), found))
     alive = [(f, ms) for f, ms in zip(found, pings) if ms is not None]
     tcp_alive = len(alive)
-    # белые списки — первыми, внутри по TCP-пингу; настоящую проверку делаем не больше чем для 700
+    # белые списки — первыми, внутри по TCP-пингу; настоящую проверку делаем не больше чем для 1200
     alive.sort(key=lambda x: (0 if x[0][0] == "БС" else 1, x[1]))
-    alive = alive[:700]
+    alive = alive[:1200]
     real = real_check([f for f, _ in alive])
     real_alive = [(f, ms) for (f, _), ms in zip(alive, real or []) if ms is not None]
     if real is not None and (real_alive or tcp_alive < 20):
