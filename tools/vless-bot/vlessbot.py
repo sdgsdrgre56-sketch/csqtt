@@ -10,7 +10,7 @@
   MAX_ITEMS=120            сколько серверов держать в подписке
   EXTRA_SOURCES=url1,url2  свои источники (необязательно)
 """
-VERSION = "7"
+VERSION = "8"
 
 import base64
 import concurrent.futures as cf
@@ -36,8 +36,20 @@ SOURCES = [
         "https://codeberg.org/zieng2/wl/raw/branch/main/vless_universal.txt",
         "https://gitlab.com/zieng2/wl/raw/main/vless_universal.txt",
     ]),
+    ("БС", [
+        "https://raw.githubusercontent.com/zieng2/wl/main/vless_lite.txt",
+        "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/WHITE-CIDR-RU-all.txt",
+    ]),
     ("Обычный", [
         "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS_mobile.txt",
+        "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS.txt",
+    ]),
+    # Большие мировые сборники: берём только часть, иначе проверка займёт слишком долго
+    ("Обычный:300", [
+        "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/vless.txt",
+    ]),
+    ("Обычный:400", [
+        "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/Splitted-By-Protocol/vless.txt",
     ]),
     # tiagorrg.github.io/vless-checker: JSON по странам, w_* — белые списки
     ("JSON", [
@@ -325,10 +337,15 @@ def real_check(cands):
 def refresh():
     found, seen = [], set()
     for label, mirrors in SOURCES:
+        label, _, cap = label.partition(":")
         for url in mirrors:
             try:
-                raw = http_get(url)
+                raw = http_get(url, timeout=60)
                 pairs = json_links(raw) if label == "JSON" else [(label, l) for l in decode_list(raw)]
+                if cap:
+                    import random
+                    random.shuffle(pairs)
+                    pairs = pairs[:int(cap)]
             except Exception as e:
                 log("источник недоступен:", url, e)
                 continue
@@ -346,6 +363,9 @@ def refresh():
         pings = list(pool.map(lambda f: tcp_ping(f[2], f[3]), found))
     alive = [(f, ms) for f, ms in zip(found, pings) if ms is not None]
     tcp_alive = len(alive)
+    # белые списки — первыми, внутри по TCP-пингу; настоящую проверку делаем не больше чем для 700
+    alive.sort(key=lambda x: (0 if x[0][0] == "БС" else 1, x[1]))
+    alive = alive[:700]
     real = real_check([f for f, _ in alive])
     real_alive = [(f, ms) for (f, _), ms in zip(alive, real or []) if ms is not None]
     if real is not None and (real_alive or tcp_alive < 20):
