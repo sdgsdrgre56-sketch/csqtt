@@ -10,7 +10,7 @@
   MAX_ITEMS=120            сколько серверов держать в подписке
   EXTRA_SOURCES=url1,url2  свои источники (необязательно)
 """
-VERSION = "3"
+VERSION = "4"
 
 import base64
 import concurrent.futures as cf
@@ -303,18 +303,20 @@ def answer_text():
 MENU = json.dumps({"inline_keyboard": [
     [{"text": "🏳️ Ключи для белых списков", "callback_data": "BS"}],
     [{"text": "🔑 Все ключи", "callback_data": "KEYS"}],
+    [{"text": "📃 Сплошной список", "callback_data": "LIST"}],
     [{"text": "📋 Подписки", "callback_data": "SUBS"}],
 ]})
 
 COMMANDS = json.dumps([
     {"command": "bs", "description": "🏳️ Ключи VLESS для белых списков"},
     {"command": "keys", "description": "🔑 Все ключи VLESS"},
+    {"command": "list", "description": "📃 Сплошной список ключей (все страны вместе)"},
     {"command": "start", "description": "📋 Подписки для Happ"},
 ], ensure_ascii=False)
 
 KEYBOARD = json.dumps({
     "keyboard": [[{"text": "🏳️ Ключи для белых списков"}, {"text": "🔑 Все ключи"}],
-                 [{"text": "📋 Подписки"}]],
+                 [{"text": "📃 Сплошной список"}, {"text": "📋 Подписки"}]],
     "resize_keyboard": True,
 })
 
@@ -344,11 +346,41 @@ def keys_text(want):
     return chunks
 
 
+LIST_MAX = 60
+
+
+def list_text():
+    """Все страны вместе, по пингу: блоками, каждый блок копируется одним нажатием."""
+    with state_lock:
+        items = sorted((i for i in state["items"] if isinstance(i, dict)), key=lambda i: i["ms"])[:LIST_MAX]
+    if not items:
+        return ["Пока нет рабочих ключей, попробуйте через несколько минут."]
+    esc = lambda t: t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    blocks, cur = [], []
+    for i in items:
+        if cur and sum(len(esc(x)) + 1 for x in cur) + len(esc(i["link"])) > 3800:
+            blocks.append(cur)
+            cur = []
+        cur.append(i["link"])
+    blocks.append(cur)
+    out, start = [], 1
+    for b in blocks:
+        end = start + len(b) - 1
+        out.append(f"<b>📃 Ключи {start}–{end} из {len(items)}</b> (по пингу)\n"
+                   f"<code>{esc(chr(10).join(b))}</code>")
+        start = end + 1
+    out[0] = ("Нажмите на блок — скопируются все ключи из него. В Happ: «+» → «Вставить из буфера», "
+              "добавятся все сразу.\n\n" + out[0])
+    return out
+
+
 def reply(chat, text):
     want = text.strip().lstrip("/").split("@")[0].upper()
     if want == "SUBS":
         want = "START"
-    if "БЕЛЫХ" in want or want == "BS":
+    if "СПЛОШНОЙ" in want or want == "LIST":
+        bodies, html = list_text(), True
+    elif "БЕЛЫХ" in want or want == "BS":
         bodies, html = keys_text("BS"), True
     elif "ВСЕ КЛЮЧИ" in want or want == "KEYS":
         bodies, html = keys_text(""), True
