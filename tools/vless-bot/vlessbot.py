@@ -10,7 +10,7 @@
   MAX_ITEMS=120            сколько серверов держать в подписке
   EXTRA_SOURCES=url1,url2  свои источники (необязательно)
 """
-VERSION = "6"
+VERSION = "7"
 
 import base64
 import concurrent.futures as cf
@@ -417,6 +417,8 @@ class Sub(BaseHTTPRequestHandler):
             items = [i for i in state["items"] if isinstance(i, dict)]
         if want == "BS":
             items, title = [i for i in items if i["wl"]], "VLESS · белые списки"
+        elif want == "LIST":
+            items, title = sorted(items, key=lambda i: i["ms"]), "VLESS · сплошной список по пингу"
         elif want:
             items = [i for i in items if i["cc"] == want]
             title = f"VLESS · {flag(want)} {COUNTRY_RU.get(want, want)}"
@@ -560,15 +562,13 @@ MENU = json.dumps({"inline_keyboard": [
 ]})
 
 COMMANDS = json.dumps([
-    {"command": "bs", "description": "🏳️ Ключи VLESS для белых списков"},
-    {"command": "keys", "description": "🔑 Все ключи VLESS"},
-    {"command": "list", "description": "📃 Сплошной список ключей (все страны вместе)"},
-    {"command": "start", "description": "📋 Подписки для Happ"},
+    {"command": "bs", "description": "🏳️ Белые списки — ссылка для Happ"},
+    {"command": "keys", "description": "🔑 Все ключи — ссылка для Happ"},
+    {"command": "list", "description": "📃 Сплошной список по пингу — ссылка для Happ"},
 ], ensure_ascii=False)
 
 KEYBOARD = json.dumps({
-    "keyboard": [[{"text": "🏳️ Ключи для белых списков"}, {"text": "🔑 Все ключи"}],
-                 [{"text": "📃 Сплошной список"}, {"text": "📋 Подписки"}]],
+    "keyboard": [[{"text": "🏳️ Белые списки"}, {"text": "🔑 Все ключи"}, {"text": "📃 Сплошной список"}]],
     "resize_keyboard": True,
 })
 
@@ -628,38 +628,63 @@ def list_text():
     return out
 
 
+SIMPLE = {
+    "BS": ("🏳️ Белые списки", "bs", "для мобильного интернета, когда работают только белые списки"),
+    "KEYS": ("🔑 Все ключи", "all", "все страны: сначала ключи для белых списков, потом остальные"),
+    "LIST": ("📃 Сплошной список", "list", "все страны вперемешку, от самого быстрого к медленному"),
+}
+
+
+def simple_text(kind):
+    title, path, about = SIMPLE[kind]
+    with state_lock:
+        items = [i for i in state["items"] if isinstance(i, dict)]
+        upd = state["updated"]
+    n = len([i for i in items if i["wl"]]) if kind == "BS" else len(items)
+    link = sub_url() + ("" if path == "all" else "/" + path)
+    when = time.strftime("%d.%m %H:%M", time.localtime(upd)) if upd else "—"
+    text = (f"<b>{title}</b> — {about}.\n\n"
+            f"Нажмите кнопку ниже — откроется Happ и добавит подписку ({n} рабочих ключей, "
+            f"обновляются сами).\n\nИли нажмите на ссылку — она скопируется, затем в Happ «+» → «Вставить из буфера»:\n"
+            f"<code>{link}</code>\n\nОбновлено: {when}")
+    markup = json.dumps({"inline_keyboard": [
+        [{"text": "➕ Открыть в Happ", "url": open_url(path)}],
+        [{"text": SIMPLE[k][0], "callback_data": k} for k in SIMPLE if k != kind],
+    ]})
+    return text, markup
+
+
 def reply(chat, text):
     want = text.strip().lstrip("/").split("@")[0].upper()
-    if want == "SUBS":
-        want = "START"
-    last_menu = MENU
-    if "СПЛОШНОЙ" in want or want == "LIST":
-        bodies, html = list_text(), True
-    elif "БЕЛЫХ" in want or want == "BS":
-        bodies, html = keys_text("BS"), True
-        last_menu = keys_menu(keys_text.last)
-    elif "ВСЕ КЛЮЧИ" in want or want == "KEYS":
-        bodies, html = keys_text(""), True
-        last_menu = keys_menu(keys_text.last)
-    elif len(want) == 2 and want.isalpha() and want.isascii():
-        bodies, html = keys_text(want), True
-        last_menu = keys_menu(keys_text.last)
+    if "БЕЛЫ" in want or want == "BS":
+        kind = "BS"
+    elif "ВСЕ КЛЮЧИ" in want or want in ("KEYS", "ALL"):
+        kind = "KEYS"
+    elif "СПЛОШНОЙ" in want or want == "LIST":
+        kind = "LIST"
     else:
-        last_menu = start_menu()
-        bodies = [answer_text() + "\n\nКлючи vless:// — кнопками ниже, через «Меню» или командой страны, например /nl"]
+        kind = None
+    if kind:
+        body, markup = simple_text(kind)
+        html = True
+    else:
+        body = ("Выберите, что добавить в Happ — каждая кнопка даёт одну ссылку-подписку:\n\n"
+                "🏳️ Белые списки — для мобильного при ограничениях\n"
+                "🔑 Все ключи — все страны\n"
+                "📃 Сплошной список — все страны, по пингу\n\n"
+                "В подписке только проверенные ключи: через каждый открываются сайты и Telegram.\n"
+                "⚠️ Это бесплатные чужие серверы: не вводите через них пароли от банков и госуслуг.")
+        markup = json.dumps({"inline_keyboard": [[{"text": SIMPLE[k][0], "callback_data": k}] for k in SIMPLE]})
         html = False
-    for n, body in enumerate(bodies):
-        markup = last_menu if n == len(bodies) - 1 else KEYBOARD
-        params = dict(chat_id=chat, text=body[:4096], disable_web_page_preview="true", reply_markup=markup)
-        if html:
-            params["parse_mode"] = "HTML"
-        try:
-            tg("sendMessage", **params)
-        except Exception as e:
-            # если Telegram не принял кнопки-ссылки — шлём с обычными кнопками, чтобы ответ точно дошёл
-            log("кнопки не приняты, шлю без них:", e)
-            params["reply_markup"] = MENU if markup is not KEYBOARD else KEYBOARD
-            tg("sendMessage", **params)
+    params = dict(chat_id=chat, text=body, disable_web_page_preview="true", reply_markup=markup)
+    if html:
+        params["parse_mode"] = "HTML"
+    try:
+        tg("sendMessage", **params)
+    except Exception as e:
+        log("кнопки не приняты, шлю без них:", e)
+        params["reply_markup"] = KEYBOARD
+        tg("sendMessage", **params)
 
 
 def bot_loop():
