@@ -112,6 +112,8 @@ object TunnelManager {
     private const val STARTUP_DIAGNOSTIC_MS = 30_000L
     private const val BUHTA_STALL_MS = 60_000L
     private const val ROOM_FAILOVER_MS = 120_000L
+    // Маяк людям: на старте сервер не подключился за это время — пробуем следующий.
+    private const val STARTUP_SERVER_FAILOVER_MS = 45_000L
     private const val BUHTA_STALL_COOLDOWN_MS = 180_000L
     @Volatile private var pendingExtras: List<BuhtaRoom.Target> = emptyList()
     @Volatile private var lastPhoneDns: String? = null
@@ -1296,7 +1298,10 @@ object TunnelManager {
         activeScope.launch {
             delay(STARTUP_DIAGNOSTIC_MS)
             if (!isCurrent(identity) || activeWorkers.value > 0) return@launch
-            if (roomsCount > 1) {
+            // Маяк людям: на старте ни разу не подключились — пробуем остальные комнаты этой ссылки,
+            // затем следующий сервер, и так по кругу один раз, пока какой-нибудь не подключится.
+            val peopleRoomsLeft = MayakConfig.SIMPLE_UI && roomsCount > 1 && roomIndex + 1 < roomsCount
+            if (roomsCount > 1 && (!MayakConfig.SIMPLE_UI || peopleRoomsLeft)) {
                 // Комната может подниматься долго: на запасную — только если за 2 минуты сервера так и нет.
                 delay(ROOM_FAILOVER_MS - STARTUP_DIAGNOSTIC_MS)
                 if (!isCurrent(identity) || activeWorkers.value > 0) return@launch
@@ -1308,6 +1313,14 @@ object TunnelManager {
                     )
                     return@launch
                 }
+            }
+            if (MayakConfig.SIMPLE_UI && !pausedForNoNetwork.isPaused()) {
+                delay(STARTUP_SERVER_FAILOVER_MS - STARTUP_DIAGNOSTIC_MS)
+                if (!isCurrent(identity) || activeWorkers.value > 0) return@launch
+                val before = failoverStreak
+                roomIndex = 0
+                switchToNextServer(identity)
+                if (failoverStreak != before) return@launch
             }
             updateProcessLog(
                 identity,
