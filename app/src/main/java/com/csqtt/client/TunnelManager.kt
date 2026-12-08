@@ -1096,6 +1096,8 @@ object TunnelManager {
             cmd.add(target.key)
         }
         if (BuhtaRoom.videoLane(context)) cmd.add("-video")
+        // Маяк людям: экономия батареи — редкие служебные пакеты (модем успевает засыпать).
+        if (MayakConfig.SIMPLE_UI) cmd.add("-eco")
         if (BuhtaRoom.relayOnly(context)) cmd.add("-relayonly")
 
         val pb = ProcessBuilder(cmd)

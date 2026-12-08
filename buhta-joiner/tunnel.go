@@ -31,7 +31,10 @@ var (
 	tunMQ      = flag.Bool("mq", false, "TUN в режиме multi_queue: несколько комнат (процессов) на одном buhta0")
 	iceWait    = flag.Duration("icewait", 1500*time.Millisecond, "пауза, чтобы мост успел принять наши ключи (дважды перед ICE); было 3s")
 	maxPayload = flag.Int("maxpayload", 1250, "макс. размер RTP-нагрузки кадра; при MTU 1200 пакет едет одним кадром вместо двух (меньше нагрузка на процессор)")
-	videoLane  = flag.Bool("video", false, "вторая полоса через видеодорожку (VP8) — включается, только если собеседник подтвердил приём")
+	// -eco: телефон реже «болтает» служебными пакетами, чтобы мобильный модем успевал засыпать
+	// (ICE «я тут» раз в 10 с вместо 2, свой «я жив» серверу раз в 20 с вместо 5).
+	ecoMode   = flag.Bool("eco", false, "экономия батареи: редкие служебные пакеты")
+	videoLane = flag.Bool("video", false, "вторая полоса через видеодорожку (VP8) — включается, только если собеседник подтвердил приём")
 )
 
 const rtpPT = 111
@@ -307,7 +310,11 @@ func tunnelAttach(track *webrtc.TrackLocalStaticRTP) bool {
 	if t.vtrack == nil {
 		go func() { // keepalive, чтобы мост не считал источник мёртвым
 			for {
-				time.Sleep(5 * time.Second)
+				if *ecoMode {
+					time.Sleep(20 * time.Second)
+				} else {
+					time.Sleep(5 * time.Second)
+				}
 				if err := t.writeFrame(PingFrame()); err != nil {
 					return
 				}
@@ -464,9 +471,13 @@ func tunnelOnState(pc *webrtc.PeerConnection, s webrtc.PeerConnectionState) {
 		os.Exit(3)
 	case webrtc.PeerConnectionStateDisconnected:
 		go func() {
-			time.Sleep(15 * time.Second)
+			wait := 15 * time.Second
+			if *ecoMode {
+				wait = 25 * time.Second
+			}
+			time.Sleep(wait)
 			if pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
-				log.Printf("[tun] соединение не восстановилось за 15с, выхожу для перезапуска")
+				log.Printf("[tun] соединение не восстановилось за %v, выхожу для перезапуска", wait)
 				os.Exit(3)
 			}
 		}()

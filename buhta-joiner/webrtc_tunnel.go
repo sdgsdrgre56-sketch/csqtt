@@ -96,6 +96,11 @@ func AcceptAndConnect(offer *JingleOffer, responderJID string, iceServerInfos []
 		log.Printf("[webrtc] gathering ALL candidate types — a direct UDP pair beats the TCP relay if it works")
 	}
 	settingEngine.SetICECredentials(ufrag, pwd)
+	if *ecoMode {
+		// Реже проверки связи ICE: модем телефона успевает уходить в сон между ними.
+		settingEngine.SetICETimeouts(20*time.Second, 45*time.Second, 10*time.Second)
+		log.Printf("[eco] экономия батареи: ICE раз в 10 с, keepalive раз в 20 с")
+	}
 	// AEAD AES-GCM для SRTP быстрее, чем AES-CM+HMAC-SHA1 на каждом пакете; мост выберет
 	// общий профиль сам, при отсутствии поддержки останется прежний.
 	if *tunnelMode == "server" {
