@@ -37,7 +37,54 @@ SOURCES = [
     ("Обычный", [
         "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS_mobile.txt",
     ]),
+    # tiagorrg.github.io/vless-checker: JSON по странам, w_* — белые списки
+    ("JSON", [
+        "https://tiagorrg.github.io/vless-checker/keys.json",
+        "https://raw.githubusercontent.com/tiagorrg/vless-checker/main/docs/keys.json",
+    ]),
 ]
+
+COUNTRY_RU = {
+    "RU": "Россия", "FI": "Финляндия", "DE": "Германия", "NL": "Нидерланды", "SE": "Швеция",
+    "PL": "Польша", "LV": "Латвия", "LT": "Литва", "EE": "Эстония", "US": "США", "GB": "Англия",
+    "FR": "Франция", "JP": "Япония", "KZ": "Казахстан", "TR": "Турция", "AE": "ОАЭ", "CH": "Швейцария",
+    "CZ": "Чехия", "AT": "Австрия", "IT": "Италия", "ES": "Испания", "SG": "Сингапур", "CA": "Канада",
+    "UA": "Украина", "BY": "Беларусь", "AM": "Армения", "GE": "Грузия", "RO": "Румыния", "BG": "Болгария",
+    "HU": "Венгрия", "MD": "Молдова", "RS": "Сербия", "NO": "Норвегия", "DK": "Дания", "IE": "Ирландия",
+    "KR": "Корея", "HK": "Гонконг", "IN": "Индия", "IL": "Израиль", "BR": "Бразилия", "UZ": "Узбекистан",
+}
+
+
+def country_of(link):
+    """Код страны по флажку в названии ключа ('' — не определить, например CDN/Anycast)."""
+    name = urllib.parse.unquote(link.partition("#")[2]).strip()
+    if name.startswith("🌐"):
+        return ""
+    ri = [c for c in name if 0x1F1E6 <= ord(c) <= 0x1F1FF]
+    if len(ri) < 2:
+        return ""
+    return chr(ord(ri[0]) - 0x1F1E6 + 65) + chr(ord(ri[1]) - 0x1F1E6 + 65)
+
+
+def flag(cc):
+    return "".join(chr(0x1F1E6 + ord(c) - 65) for c in cc) if cc else "🌐"
+
+
+def json_links(raw):
+    """(метка, ключ) из keys.json: категории w_* — белые списки."""
+    out = []
+    def walk(node, white):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if isinstance(v, str) and v.startswith("vless://"):
+                    out.append(("БС" if white else "Обычный", v))
+                else:
+                    walk(v, white or str(k).startswith("w_"))
+        elif isinstance(node, list):
+            for v in node:
+                walk(v, white)
+    walk(json.loads(raw), False)
+    return out
 
 
 def env(name, default=""):
@@ -55,7 +102,7 @@ for extra in filter(None, (u.strip() for u in env("EXTRA_SOURCES").split(","))):
     SOURCES.append(("Свой", [extra]))
 
 state_lock = threading.Lock()
-state = {"items": [], "updated": 0, "checked": 0, "alive": 0}
+state = {"items": [], "updated": 0, "checked": 0, "alive": 0}  # items: [{link, cc, ms, wl}]
 
 
 def log(*a):
@@ -91,11 +138,10 @@ def parse(link):
         return None
 
 
-def rename(link, label, n):
-    base, _, frag = link.partition("#")
-    name = urllib.parse.unquote(frag).strip() or "сервер"
-    name = f"{'🏳️' if label == 'БС' else '🌐'} {label} {n} · {name}"[:60]
-    return base + "#" + urllib.parse.quote(name)
+def rename(link, label, cc, ms):
+    country = COUNTRY_RU.get(cc, cc) if cc else "CDN"
+    name = f"{flag(cc)} {country} · {round(ms)} мс" + (" · БС" if label == "БС" else "")
+    return link.partition("#")[0] + "#" + urllib.parse.quote(name)
 
 
 def tcp_ping(host, port, timeout=3.0):
@@ -112,27 +158,30 @@ def refresh():
     for label, mirrors in SOURCES:
         for url in mirrors:
             try:
-                links = decode_list(http_get(url))
+                raw = http_get(url)
+                pairs = json_links(raw) if label == "JSON" else [(label, l) for l in decode_list(raw)]
             except Exception as e:
                 log("источник недоступен:", url, e)
                 continue
-            for link in links:
+            for lab, link in pairs:
                 p = parse(link)
                 if p and p[2] not in seen:
                     seen.add(p[2])
-                    found.append((label, link, p[0], p[1]))
+                    found.append((lab, link, p[0], p[1]))
+            if label == "JSON" and pairs:
+                break  # второе зеркало того же файла не нужно
     if not found:
         log("ни одного сервера не скачалось — оставляю прежний список")
         return
     with cf.ThreadPoolExecutor(64) as pool:
         pings = list(pool.map(lambda f: tcp_ping(f[2], f[3]), found))
     alive = [(f, ms) for f, ms in zip(found, pings) if ms is not None]
-    order = {"БС": 0, "Свой": 1, "Обычный": 2}
-    alive.sort(key=lambda x: (order.get(x[0][0], 3), x[1]))
-    counters, items = {}, []
-    for (label, link, _, _), _ms in alive[:MAX_ITEMS]:
-        counters[label] = counters.get(label, 0) + 1
-        items.append(rename(link, label, counters[label]))
+    # Сначала белые списки, внутри — по пингу по возрастанию; затем остальные тоже по пингу.
+    alive.sort(key=lambda x: (0 if x[0][0] == "БС" else 1, x[1]))
+    items = []
+    for (label, link, _, _), ms in alive[:MAX_ITEMS]:
+        cc = country_of(link)
+        items.append({"link": rename(link, label, cc, ms), "cc": cc, "ms": round(ms), "wl": label == "БС"})
     with state_lock:
         if items:
             state.update(items=items, updated=time.time(), checked=len(found), alive=len(alive))
@@ -176,12 +225,22 @@ def sub_url():
 
 class Sub(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path.split("?")[0].rstrip("/") != "/" + SUB_SECRET:
+        parts = self.path.split("?")[0].strip("/").split("/")
+        if not parts or parts[0] != SUB_SECRET or len(parts) > 2:
             self.send_error(404)
             return
+        want = parts[1].upper() if len(parts) == 2 else ""
         with state_lock:
-            body = base64.b64encode("\n".join(state["items"]).encode()).decode()
-        title = "base64:" + base64.b64encode("VLESS · белые списки".encode()).decode()
+            items = [i for i in state["items"] if isinstance(i, dict)]
+        if want == "BS":
+            items, title = [i for i in items if i["wl"]], "VLESS · белые списки"
+        elif want:
+            items = [i for i in items if i["cc"] == want]
+            title = f"VLESS · {flag(want)} {COUNTRY_RU.get(want, want)}"
+        else:
+            title = "VLESS · все страны"
+        body = base64.b64encode("\n".join(i["link"] for i in items).encode()).decode()
+        title = "base64:" + base64.b64encode(title.encode()).decode()
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("profile-title", title)
@@ -202,21 +261,37 @@ def tg(method, **params):
 
 def answer_text():
     with state_lock:
-        n, upd, chk, alive = len(state["items"]), state["updated"], state["checked"], state["alive"]
+        items = [i for i in state["items"] if isinstance(i, dict)]
+        upd, chk, alive = state["updated"], state["checked"], state["alive"]
     when = time.strftime("%d.%m %H:%M", time.localtime(upd)) if upd else "ещё не обновлялся"
-    wl = sum(1 for i in state["items"] if "%F0%9F%8F%B3" in i.partition("#")[2])
-    return (
-        "Подписка для Happ (обновляется сама):\n\n"
-        f"{sub_url()}\n\n"
-        "Как добавить: скопируйте ссылку → Happ → «+» → «Вставить из буфера».\n"
-        "Или нажмите, чтобы открыть сразу в Happ:\n"
-        f"happ://add/{sub_url()}\n\n"
-        f"Сейчас серверов: {n} (из них для белых списков: {wl}).\n"
-        f"Проверено {chk}, отвечают {alive}. Обновлено: {when}.\n\n"
-        "🏳️ БС — для мобильного при белых списках, 🌐 — для обычного интернета.\n"
-        "В Happ нажмите «Тест», чтобы выбрать самый быстрый.\n\n"
-        "⚠️ Это бесплатные чужие серверы: не вводите через них пароли от банков и госуслуг."
-    )
+    wl = [i for i in items if i["wl"]]
+    by_cc = {}
+    for i in items:
+        if i["cc"]:
+            by_cc.setdefault(i["cc"], []).append(i["ms"])
+    lines = [
+        "Подписки для Happ (обновляются сами, серверы по пингу — от быстрых к медленным).",
+        "Скопируйте ссылку → Happ → «+» → «Вставить из буфера».",
+        "",
+        f"🌍 Все страны ({len(items)}):",
+        sub_url(),
+        "",
+        f"🏳️ Для белых списков на мобильном ({len(wl)}):",
+        sub_url() + "/bs",
+    ]
+    if by_cc:
+        lines += ["", "По странам:"]
+        for cc, ms in sorted(by_cc.items(), key=lambda x: (-len(x[1]), min(x[1])))[:15]:
+            lines.append(f"{flag(cc)} {COUNTRY_RU.get(cc, cc)} — {len(ms)} шт., от {min(ms)} мс:")
+            lines.append(f"{sub_url()}/{cc.lower()}")
+    lines += [
+        "",
+        f"Проверено {chk}, отвечают {alive}. Обновлено: {when}.",
+        "Пинг измерен с сервера бота; в Happ нажмите «Тест», чтобы увидеть ваш.",
+        "",
+        "⚠️ Это бесплатные чужие серверы: не вводите через них пароли от банков и госуслуг.",
+    ]
+    return "\n".join(lines)
 
 
 def bot_loop():
@@ -243,7 +318,9 @@ def bot_loop():
 def main():
     if "--check" in sys.argv:  # одно обновление и выход (для проверки)
         refresh()
-        print("\n".join(state["items"][:5]))
+        for i in state["items"][:8]:
+            print(urllib.parse.unquote(i["link"].partition("#")[2]))
+        print(answer_text())
         return
     if not BOT_TOKEN or not PUBLIC_URL:
         sys.exit("нужны BOT_TOKEN и PUBLIC_URL в /etc/vlessbot.env")
