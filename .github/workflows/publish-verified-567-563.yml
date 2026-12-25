@@ -1,0 +1,113 @@
+name: Publish verified Mayak 567 and Mayak Admin 563
+on:
+  push:
+    branches: [release/verified-567-563]
+    paths: [.github/workflows/publish-verified-567-563.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-verified-567-563
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch and verify the exact APKs tested on Samsung
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for run in 51854628495 51856116317; do
+            test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq .conclusion)" = success
+            gh run download "$run" -n apk -D dist --repo "$GH_REPO"
+          done
+          echo '0a9c93e6a6b09037bf5cf9086fc26ab8090aa14959b22fc15085d6f2b065f0be  dist/Mayak-567-universal.apk' | sha256sum -c -
+          echo '34d4689c5c45577dedd63594405b54b70fccefa83e0a0c6389dd3002c32eaf67  dist/MayakAdmin-563-arm64.apk' | sha256sum -c -
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.draft==false) | .tag_name' > tags
+          for channel in build mayak-people-buhta mayak-admin-buhta; do
+            current=$(sed -n "s/^$channel-\([0-9][0-9]*\)$/\1/p" tags | sort -n | tail -1)
+            limit=567
+            if [[ "$channel" == mayak-admin-buhta ]]; then limit=563; fi
+            test -n "$current" && (( current <= limit )) || exit 1
+          done
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Оптимизирована работа VPN в простое. На тестовом Samsung основной процесс клиента использовал примерно в 8 раз меньше процессорного времени. Интервал поддержания соединения прежний.
+          NOTES
+      - name: Publish the checked assets to the existing GitHub update channels
+        shell: bash
+        run: |
+          set -euo pipefail
+          rel="repos/$GH_REPO/releases"
+          client=$(gh api "$rel/497775790")
+          test "$(jq -r '.tag_name' <<< "$client")" = mayak-people-buhta-567
+          test "$(jq -r '.assets[] | select(.name=="Mayak-567-universal.apk") | .digest' <<< "$client")" = 'sha256:0a9c93e6a6b09037bf5cf9086fc26ab8090aa14959b22fc15085d6f2b065f0be'
+          gh api --method PATCH "$rel/497775790" -F draft=false -F prerelease=true -f make_latest=false -f "body=$(cat "$RUNNER_TEMP/notes.md")" --silent
+          publish_asset() {
+            local tag="$1" file="$2" commit="$3" sha="$4" title="$5" notes="$6"
+            shift 6
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              gh release create "$tag" "$file" --target "$commit" --latest=false --title "$title" --notes "$notes" "$@"
+            fi
+            test "$(gh api "$rel/tags/$tag" --jq ".assets[] | select(.name==\"$(basename "$file")\") | .digest")" = "sha256:$sha"
+          }
+          publish_asset build-567 dist/Mayak-567-universal.apk a8b826cffc2253235b05d23a48276d51caa554e4 0a9c93e6a6b09037bf5cf9086fc26ab8090aa14959b22fc15085d6f2b065f0be 'Маяк 567' "$(cat "$RUNNER_TEMP/notes.md")"
+          publish_asset mayak-admin-buhta-563 dist/MayakAdmin-563-arm64.apk 12c51b607c0e86b3a831ecf2e026e3f779459386 34d4689c5c45577dedd63594405b54b70fccefa83e0a0c6389dd3002c32eaf67 'Маяк Админ 563' 'Оптимизировано ожидание пакетов при работе VPN. Обновление проверено поверх версии 561.' --prerelease
+      - name: Mirror verified packages using the existing manifests
+        env:
+          YANDEX_TOKEN: ${{ secrets.YANDEX_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$YANDEX_TOKEN" ]]; then echo "::error::Existing mirror credential unavailable"; exit 1; fi
+          api="https://cloud-api.yandex.net/v1/disk/resources"
+          auth="Authorization: OAuth $YANDEX_TOKEN"
+          put() {  # $1 = local file, $2 = name inside disk:/mayak/
+            for attempt in 1 2 3; do
+              href=$(curl -sS --max-time 60 -H "$auth" --get --data-urlencode "path=disk:/mayak/$2" \
+                --data "overwrite=true" "$api/upload" | jq -r '.href // empty') || href=""
+              if [ -n "$href" ]; then
+                code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 300 -T "$1" "$href") || code="curl-error"
+                case "$code" in 2??) return 0 ;; esac
+              else
+                code="no upload link"
+              fi
+              sleep $((attempt * 3))
+            done
+            echo "::warning::Yandex Disk upload of $2 failed: $code"
+            return 1
+          }
+          whatsnew="$RUNNER_TEMP/whatsnew.txt"
+          sed 's/^- //' "$RUNNER_TEMP/notes.md" > "$whatsnew"
+          # $1 = APK, $2 = name ("Mayak" or "MayakAdmin"), $3 = json file name on the Disk
+          mirror() {
+            work="$RUNNER_TEMP/parts-$2"
+            rm -rf "$work"; mkdir -p "$work"
+            split -b 786432 -d -a 3 "$1" "$work/$2-$MAYAK_BUILD_NUMBER-"
+            names=()
+            for piece in "$work"/*; do
+              name="$(basename "$piece").part"
+              put "$piece" "$name" || return 1
+              names+=("$name")
+            done
+            size=$(stat -c %s "$1")
+            sha=$(sha256sum "$1" | cut -d' ' -f1)
+            printf '%s\n' "${names[@]}" > "$work/names.txt"
+            jq -n --argjson build "$MAYAK_BUILD_NUMBER" --argjson size "$size" --arg sha256 "$sha" \
+              --rawfile parts "$work/names.txt" --rawfile notes "$whatsnew" \
+              '{build: $build, size: $size, sha256: $sha256,
+                parts: ($parts | split("\n") | map(select(length > 0))),
+                notes: ($notes | split("\n") | map(select(length > 0)))}' > "$work/$3"
+            put "$work/$3" "$3" || return 1
+            echo "Mirrored $2 build $MAYAK_BUILD_NUMBER: ${#names[@]} pieces, $size bytes"
+          }
+          MAYAK_BUILD_NUMBER=567
+          mirror dist/Mayak-567-universal.apk Mayak client.json
+          put "$RUNNER_TEMP/parts-Mayak/client.json" people-buhta.json
+          MAYAK_BUILD_NUMBER=563
+          printf '%s\n' 'Оптимизировано ожидание пакетов при работе VPN.' > "$whatsnew"
+          mirror dist/MayakAdmin-563-arm64.apk MayakAdmin admin.json
