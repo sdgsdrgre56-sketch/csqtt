@@ -280,10 +280,24 @@ class TunVpnService : VpnService() {
         Thread {
             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
             val buf = ByteArray(32768)
+            val pollFd = android.system.StructPollfd().apply {
+                fd = input.fd
+                events = android.system.OsConstants.POLLIN.toShort()
+            }
+            val pollSet = arrayOf(pollFd)
             try {
                 while (!sock.isClosed) {
+                    val ready = try {
+                        android.system.Os.poll(pollSet, 500)
+                    } catch (e: android.system.ErrnoException) {
+                        if (e.errno == android.system.OsConstants.EINTR) continue
+                        throw e
+                    }
+                    if (ready == 0) continue
+                    if ((pollFd.revents.toInt() and android.system.OsConstants.POLLIN) == 0) break
                     val n = input.read(buf)
-                    if (n <= 0) continue
+                    if (n < 0) break
+                    if (n == 0) continue
                     if ((buf[0].toInt() and 0xF0) == 0x60) continue // IPv6 — некуда, сразу мимо
                     val k = BuhtaLinks.pickLink(buf, n)
                     val dst = if (k == 0) mainTarget else java.net.InetSocketAddress(local, BuhtaLinks.BASE_PORT + k)
