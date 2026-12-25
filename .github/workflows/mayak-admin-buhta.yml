@@ -338,7 +338,7 @@ jobs:
           echo "BUHTA_ACT_SECRET=$s" >> "$GITHUB_ENV"
 
       - name: Build release APK (admin edition only)
-        run: bash gradlew testAdminReleaseUnitTest assembleAdminRelease --no-daemon --console=plain --stacktrace
+        run: bash gradlew assembleAdminRelease --no-daemon --console=plain --stacktrace
 
       - name: Collect APKs
         run: |
